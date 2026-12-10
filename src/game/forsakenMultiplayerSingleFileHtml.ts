@@ -687,6 +687,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
           <div style="display:flex;gap:6px;flex:1;min-width:240px;">
             <input type="text" class="mp-input" id="input-server-url" style="flex:1;font-size:11.5px;padding:6px 8px;" />
             <button type="button" class="btn-primary" id="btn-apply-server" style="padding:6px 12px;font-size:11.5px;">RECONNECT</button>
+            <button type="button" class="btn-sec" id="btn-use-p2p" style="padding:6px 10px;font-size:11px;display:none;">USE P2P</button>
           </div>
         </div>
       </div>
@@ -1115,11 +1116,11 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
   ${drawJs}
 
-  // ---- Multiplayer Client State & Dual Transport (WS + Automatic HTTP Fallback) ----
+  // ---- Multiplayer Client State & Triple Transport (WS + HTTP Fallback + P2P Bridge) ----
   var ws = null;
   var wsUrl = detectInitialWsUrl();
   var httpBase = wsToHttpBase(wsUrl);
-  var transportMode = "connecting"; // connecting | ws | http | offline
+  var transportMode = "connecting"; // connecting | ws | http | p2p | offline
   var httpSessionId = "";
   var httpSessionPromise = null;
   var httpFlushInFlight = false;
@@ -1129,6 +1130,37 @@ export function buildForsakenMultiplayerSingleFileHtml(
   var wsFallbackTimer = null;
   var pollTimer = null;
   var connSeq = 0;
+  var hasP2PBridge = false;
+
+  function postToP2P(action, extra) {
+    if (!window.parent || window.parent === window) return;
+    var payload = { channel: "forsaken_p2p", action: action };
+    if (extra) {
+      if (extra.code !== undefined) payload.code = extra.code;
+      if (extra.msg !== undefined) payload.msg = extra.msg;
+    }
+    window.parent.postMessage(payload, "*");
+  }
+
+  window.addEventListener("message", function(ev) {
+    var d = ev && ev.data;
+    if (!d || d.channel !== "forsaken_p2p_event" || !d.msg) return;
+    if (d.msg.type === "p2p_bridge_ready") {
+      hasP2PBridge = true;
+      var p2pBtn = document.getElementById("btn-use-p2p");
+      if (p2pBtn) p2pBtn.style.display = "inline-block";
+      if (transportMode === "offline") {
+        activateP2PTransport();
+      }
+      return;
+    }
+    if (transportMode === "p2p") {
+      handleServerMessage(d.msg);
+    }
+  });
+  if (window.parent && window.parent !== window) {
+    postToP2P("ping");
+  }
 
   var pingMs = 0;
   var pingInterval = null;
@@ -1325,24 +1357,63 @@ export function buildForsakenMultiplayerSingleFileHtml(
     });
   }
 
+  function sendP2PMsg(obj) {
+    if (!obj) return;
+    if (obj.type === "create_room") {
+      postToP2P("create_room", { msg: obj });
+    } else if (obj.type === "join_room") {
+      postToP2P("join_room", { code: obj.code, msg: obj });
+    } else {
+      postToP2P("send", { msg: obj });
+    }
+  }
+
+  function activateP2PTransport() {
+    if (!hasP2PBridge) return false;
+    clearTransportTimers();
+    if (ws) {
+      try { ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null; ws.close(); } catch (e) {}
+      ws = null;
+    }
+    httpSessionId = "";
+    httpSessionPromise = null;
+    transportMode = "p2p";
+    var stEl = document.getElementById("conn-status");
+    stEl.className = "conn-line ok";
+    stEl.textContent = "ONLINE · P2P READY";
+    setError("");
+    if (pendingMsgs.length > 0) {
+      var queued = pendingMsgs.splice(0, pendingMsgs.length);
+      for (var i = 0; i < queued.length; i++) {
+        sendP2PMsg(queued[i]);
+      }
+    }
+    return true;
+  }
+
   function activateHttpTransport() {
     if (transportMode === "http" && httpSessionId) {
       flushHttpQueue(true);
       return Promise.resolve(httpSessionId);
     }
+    if (transportMode === "p2p") return Promise.resolve("");
     if (httpSessionPromise) return httpSessionPromise;
     var activeSeq = connSeq;
     var stEl = document.getElementById("conn-status");
     if (transportMode !== "http") {
       stEl.className = "conn-line";
-      stEl.textContent = "CONNECTING (HTTP)...";
+      stEl.textContent = hasP2PBridge ? "CONNECTING..." : "CONNECTING (HTTP)...";
     }
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var abortTimer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 1500) : null;
     httpSessionPromise = fetch(httpBase + "/api/mp/session", {
       method: "POST",
       mode: "cors",
       headers: { "Content-Type": "application/json" },
-      body: "{}"
+      body: "{}",
+      signal: ctrl ? ctrl.signal : undefined
     }).then(function(res) {
+      if (abortTimer) clearTimeout(abortTimer);
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }).then(function(data) {
@@ -1359,8 +1430,13 @@ export function buildForsakenMultiplayerSingleFileHtml(
       if (pendingMsgs.length > 0) flushHttpQueue(true);
       return httpSessionId;
     }).catch(function() {
+      if (abortTimer) clearTimeout(abortTimer);
       httpSessionPromise = null;
       if (activeSeq !== connSeq) return "";
+      if (hasP2PBridge) {
+        activateP2PTransport();
+        return "";
+      }
       transportMode = "offline";
       stEl.className = "conn-line err";
       stEl.textContent = "OFFLINE (SERVER UNREACHABLE)";
@@ -1381,6 +1457,10 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
   function sendWs(obj) {
     if (!obj) return;
+    if (transportMode === "p2p") {
+      sendP2PMsg(obj);
+      return;
+    }
     if (transportMode === "ws" && ws && ws.readyState === 1) {
       ws.send(JSON.stringify(obj));
       return;
@@ -2572,7 +2652,13 @@ export function buildForsakenMultiplayerSingleFileHtml(
     box.style.display = box.style.display === "none" ? "block" : "none";
   });
   document.getElementById("btn-apply-server").addEventListener("click", function() {
+    postToP2P("leave");
     connectWs(document.getElementById("input-server-url").value, true);
+  });
+  document.getElementById("btn-use-p2p").addEventListener("click", function() {
+    connSeq++;
+    activateP2PTransport();
+    document.getElementById("server-url-box").style.display = "none";
   });
 
   function submitCreateRoom() {

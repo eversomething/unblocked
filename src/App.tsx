@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Link2, RotateCcw } from 'lucide-react';
 import { buildForsaken3dSingleFileHtml } from './game/forsaken3dSingleFileHtml';
 import { buildForsakenMultiplayerSingleFileHtml } from './game/forsakenMultiplayerSingleFileHtml';
+import { attachP2PBridge } from './game/p2pBridge';
 import { buildSkywardObbySingleFileHtml } from './game/skywardObbySingleFileHtml';
 
 type ActiveGame = 'forsaken' | 'multiplayer' | 'obby';
@@ -143,6 +144,11 @@ export default function App() {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const codeRef = useRef<HTMLPreElement | null>(null);
+  const mpIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  useEffect(() => {
+    return attachP2PBridge(() => mpIframeRef.current?.contentWindow);
+  }, []);
 
   const forsakenHtml = useMemo(() => buildForsaken3dSingleFileHtml(), []);
   const multiplayerHtml = useMemo(
@@ -155,19 +161,6 @@ export default function App() {
   );
   const obbyHtml = useMemo(() => buildSkywardObbySingleFileHtml(), []);
 
-  if (isEmbedMode) {
-    return (
-      <div className="w-screen h-screen bg-[#050507] overflow-hidden">
-        <iframe
-          title="Forsaken Multiplayer 3D"
-          srcDoc={previewMultiplayerHtml}
-          className="w-full h-full border-0 bg-[#050507]"
-          sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-        />
-      </div>
-    );
-  }
-
   const singleFileHtml =
     activeGame === 'forsaken'
       ? forsakenHtml
@@ -177,10 +170,36 @@ export default function App() {
   const previewFrameHtml =
     activeGame === 'multiplayer' ? previewMultiplayerHtml : singleFileHtml;
   const meta = GAME_META[activeGame];
-  const multiplayerEmbedUrl = `${toHttpUrl(serverOrigin)}/?mode=multiplayer`;
+
+  const multiplayerEmbedUrl = useMemo(() => {
+    try {
+      const host = window.location?.hostname || '';
+      if (host.endsWith('.github.io') || host === 'github.io') {
+        const cleanPath = window.location.pathname.replace(/\/+$/, '');
+        return `${window.location.origin}${cleanPath}/?mode=multiplayer`;
+      }
+    } catch {
+      // ignore
+    }
+    return `${toHttpUrl(serverOrigin)}/?mode=multiplayer`;
+  }, [serverOrigin]);
 
   const lineCount = useMemo(() => singleFileHtml.split('\n').length, [singleFileHtml]);
   const sizeKb = useMemo(() => (new Blob([singleFileHtml]).size / 1024).toFixed(1), [singleFileHtml]);
+
+  if (isEmbedMode) {
+    return (
+      <div className="w-screen h-screen bg-[#050507] overflow-hidden">
+        <iframe
+          ref={mpIframeRef}
+          title="Forsaken Multiplayer 3D"
+          srcDoc={previewMultiplayerHtml}
+          className="w-full h-full border-0 bg-[#050507]"
+          sandbox="allow-scripts allow-same-origin allow-pointer-lock"
+        />
+      </div>
+    );
+  }
 
   const handleSelectGame = (game: ActiveGame) => {
     setActiveGame(game);
@@ -332,6 +351,7 @@ export default function App() {
             {/* Dominant Focal Anchor: Live Single-File Game Iframe */}
             <div className="flex-1 min-h-0 flex items-center justify-center bg-[#070B14] rounded-xl border border-slate-800/90 overflow-hidden shadow-2xl">
               <iframe
+                ref={activeGame === 'multiplayer' ? mpIframeRef : undefined}
                 key={`${activeGame}-${resetKey}`}
                 title={`${meta.title} Single-File HTML5 Game`}
                 srcDoc={previewFrameHtml}
