@@ -855,7 +855,8 @@ export function buildForsakenMultiplayerSingleFileHtml(
     if (!host) return false;
     return host.indexOf("googleusercontent.com") !== -1 ||
            host.indexOf("gstatic.com") !== -1 ||
-           host.indexOf("sites.google.com") !== -1;
+           host.indexOf("sites.google.com") !== -1 ||
+           host.indexOf("github.io") !== -1;
   }
 
   function detectHostedOrigin() {

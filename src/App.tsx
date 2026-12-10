@@ -102,7 +102,13 @@ export default function App() {
 
   const previewOrigin = useMemo(() => {
     try {
-      if (window.location?.origin && window.location.origin !== 'null') {
+      const host = window.location?.hostname || '';
+      if (
+        window.location?.origin &&
+        window.location.origin !== 'null' &&
+        !host.endsWith('.github.io') &&
+        host !== 'github.io'
+      ) {
         return window.location.origin;
       }
     } catch {
@@ -114,7 +120,14 @@ export default function App() {
   const initialServerOrigin = useMemo(() => {
     try {
       const host = window.location.hostname;
-      if (host && host !== 'localhost' && host !== '127.0.0.1' && !host.startsWith('ais-dev-')) {
+      if (
+        host &&
+        host !== 'localhost' &&
+        host !== '127.0.0.1' &&
+        !host.startsWith('ais-dev-') &&
+        !host.endsWith('.github.io') &&
+        host !== 'github.io'
+      ) {
         return window.location.origin;
       }
     } catch {
