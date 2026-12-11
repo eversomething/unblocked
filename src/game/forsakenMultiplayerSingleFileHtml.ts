@@ -266,11 +266,13 @@ export function buildForsakenMultiplayerSingleFileHtml(
     gap: 2px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
   }
+  .killer-move-btn:hover { background: rgba(24, 24, 30, 0.95); }
   .killer-move-btn.active { border-color: #ff2e2e; background: rgba(127, 29, 29, 0.72); }
   .killer-move-tag { font-size: 9.5px; font-weight: 900; letter-spacing: 0.08em; color: #fca5a5; }
   .killer-move-name { font-size: 12px; font-weight: 900; color: #ffffff; }
   .killer-move-status { font-size: 10px; font-weight: 800; color: #a1a1aa; }
   .killer-move-btn.ready .killer-move-status { color: #4ade80; }
+  .killer-move-btn.active .killer-move-status { color: #fef08a; }
   .void-gauge-wrap {
     position: absolute;
     bottom: 116px;
@@ -304,6 +306,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
     white-space: nowrap;
   }
   .skill-slot.ready { border-color: #ef4444; color: #ffffff; }
+  .skill-slot.active { border-color: #facc15; color: #fef08a; background: rgba(127, 29, 29, 0.55); }
   .vignette {
     position: absolute;
     inset: 0;
@@ -1117,6 +1120,7 @@ ${standaloneBlock}
     bloodMeter: 0, bloodHuntTimer: 0,
     voidRushActive: false, voidRushElapsed: 0, voidRushMax: 5.0, voidRushHeld: false,
     ascensionTimer: 0, pursuitCharging: false, pursuitChargeElapsed: 0, pursuitChargeHeld: false,
+    activeMoveIdx: 0, activeMoveFlash: 0,
     animState: "NONE", animTimer: 0, walkPhase: 0, flashlight: true,
     tx: -60, ty: 0, tz: -58, trotY: 0
   };
@@ -1213,47 +1217,114 @@ ${standaloneBlock}
     var b1 = document.getElementById("btn-ability");
     var b2 = document.getElementById("btn-ability2");
     var b3 = document.getElementById("btn-ability3");
+    var tb1 = document.getElementById("t-ability");
+    var tb2 = document.getElementById("t-ability2");
     var tb3 = document.getElementById("t-ability3");
+    var tcBtn = document.getElementById("t-crouch");
+    var tRep = document.getElementById("t-repair");
     var cBtn = document.getElementById("btn-crouch");
     var kmEl = document.getElementById("hud-killer-moves");
+    var km1 = document.getElementById("killer-move-1");
+    var km2 = document.getElementById("killer-move-2");
+    var km3 = document.getElementById("killer-move-3");
+    var km1Cd = document.getElementById("killer-m1-cd");
+    var km2Cd = document.getElementById("killer-m2-cd");
+    var km3Cd = document.getElementById("killer-m3-cd");
+
+    document.getElementById("killer-m1-name").textContent = activeKillerDef.move1Name || "MOVE 1";
+    document.getElementById("killer-m2-name").textContent = activeKillerDef.move2Name || "MOVE 2";
+    document.getElementById("killer-m3-name").textContent = activeKillerDef.move3Name || "MOVE 3";
+
+    var m1Active = killer.activeMoveFlash > 0 && killer.activeMoveIdx === 1;
+    var m2Active = killer.voidRushActive || killer.pursuitCharging || killer.ascensionTimer > 0 || (killer.activeMoveFlash > 0 && killer.activeMoveIdx === 2);
+    var m3Active = killer.rageTimer > 0 || killer.bloodHuntTimer > 0 || (killer.activeMoveFlash > 0 && killer.activeMoveIdx === 3);
+
+    km1.classList.toggle("active", !!m1Active);
+    km2.classList.toggle("active", !!m2Active);
+    km3.classList.toggle("active", !!m3Active);
+    km1.classList.toggle("ready", killer.skillTimer <= 0 && !m1Active);
+    km2.classList.toggle("ready", killer.skill2Timer <= 0 && !m2Active);
+    km3.classList.toggle("ready", killer.skill3Timer <= 0 && !m3Active);
+
+    km1Cd.textContent = m1Active
+      ? "ATTACKING!"
+      : (killer.skillTimer > 0 ? Math.ceil(killer.skillTimer) + "s COOLDOWN" : (playAs === "killer" ? "READY [F]" : "READY"));
+    km2Cd.textContent = killer.voidRushActive
+      ? ("RUSHING " + Math.max(0, (killer.voidRushMax || 5.0) - killer.voidRushElapsed).toFixed(1) + "s")
+      : (killer.pursuitCharging ? "CHARGING!" : (killer.ascensionTimer > 0 ? "NIGHT DIVE!" : (m2Active ? "ATTACKING!" : (killer.skill2Timer > 0 ? Math.ceil(killer.skill2Timer) + "s COOLDOWN" : (playAs === "killer" ? "READY [G]" : "READY")))));
+    km3Cd.textContent = killer.rageTimer > 0
+      ? ("RAGING " + killer.rageTimer.toFixed(1) + "s")
+      : (killer.bloodHuntTimer > 0 ? ("BLOOD HUNT " + killer.bloodHuntTimer.toFixed(1) + "s") : (m3Active ? "ACTIVE!" : (killer.skill3Timer > 0 ? Math.ceil(killer.skill3Timer) + "s COOLDOWN" : (playAs === "killer" ? "READY [T]" : "READY"))));
+
     if (playAs === "killer") {
-      cBtn.textContent = killer.attackCd > 0 ? "[E] SLASH " + killer.attackCd.toFixed(1) + "s" : "[E / CLICK] SLASH";
+      var isDiving = activeKillerDef.id === "nosferatu" && killer.ascensionTimer > 0;
+      cBtn.textContent = isDiving
+        ? "[E / CLICK] NIGHT DIVE!"
+        : (killer.attackCd > 0 ? "[E] SLASH (" + killer.attackCd.toFixed(1) + "s)" : "[E / CLICK] SLASH READY");
+      cBtn.className = "skill-slot" + ((killer.attackCd <= 0 || isDiving) ? " ready" : "");
       b3.style.display = "inline-block";
       tb3.style.display = "flex";
+      if (tRep) tRep.style.display = "none";
       kmEl.style.display = "flex";
-      b1.textContent = killer.skillTimer > 0 ? "[F] " + activeKillerDef.move1Name + " " + killer.skillTimer.toFixed(1) + "s" : "[F] " + activeKillerDef.move1Name;
-      b2.textContent = killer.skill2Timer > 0 ? "[G] " + activeKillerDef.move2Name + " " + killer.skill2Timer.toFixed(1) + "s" : "[G] " + activeKillerDef.move2Name;
-      b3.textContent = killer.skill3Timer > 0 ? "[T] " + activeKillerDef.move3Name + " " + killer.skill3Timer.toFixed(1) + "s" : "[T] " + activeKillerDef.move3Name;
-      b1.className = "skill-slot" + (killer.skillTimer <= 0 ? " ready" : "");
-      b2.className = "skill-slot" + (killer.skill2Timer <= 0 ? " ready" : "");
-      b3.className = "skill-slot" + (killer.skill3Timer <= 0 ? " ready" : "");
 
-      document.getElementById("killer-m1-name").textContent = activeKillerDef.move1Name;
-      document.getElementById("killer-m2-name").textContent = activeKillerDef.move2Name;
-      document.getElementById("killer-m3-name").textContent = activeKillerDef.move3Name;
-      document.getElementById("killer-m1-cd").textContent = killer.skillTimer > 0 ? killer.skillTimer.toFixed(1) + "s" : "READY";
-      document.getElementById("killer-m2-cd").textContent = killer.skill2Timer > 0 ? killer.skill2Timer.toFixed(1) + "s" : "READY";
-      document.getElementById("killer-m3-cd").textContent = killer.skill3Timer > 0 ? killer.skill3Timer.toFixed(1) + "s" : "READY";
-      document.getElementById("killer-move-1").className = "killer-move-btn" + (killer.skillTimer <= 0 ? " ready" : "");
-      document.getElementById("killer-move-2").className = "killer-move-btn" + (killer.skill2Timer <= 0 ? " ready" : "");
-      document.getElementById("killer-move-3").className = "killer-move-btn" + (killer.skill3Timer <= 0 ? " ready" : "");
+      b1.textContent = m1Active
+        ? "[F] " + activeKillerDef.move1Name + "!"
+        : (killer.skillTimer > 0 ? "[F] " + activeKillerDef.move1Name + " (" + Math.ceil(killer.skillTimer) + "s)" : "[F] " + activeKillerDef.move1Name + " READY");
+      b2.textContent = killer.voidRushActive
+        ? "[G] RUSHING (" + Math.max(0, (killer.voidRushMax || 5.0) - killer.voidRushElapsed).toFixed(1) + "s)"
+        : (killer.pursuitCharging ? "[G] CHARGING!" : (killer.ascensionTimer > 0 ? "[G] NIGHT DIVE!" : (killer.skill2Timer > 0 ? "[G] " + activeKillerDef.move2Name + " (" + Math.ceil(killer.skill2Timer) + "s)" : "[G] " + activeKillerDef.move2Name + " READY")));
+      b3.textContent = m3Active
+        ? "[T] " + activeKillerDef.move3Name + " ACTIVE!"
+        : (killer.skill3Timer > 0 ? "[T] " + activeKillerDef.move3Name + " (" + Math.ceil(killer.skill3Timer) + "s)" : "[T] " + activeKillerDef.move3Name + " READY");
+
+      b1.className = "skill-slot" + (m1Active ? " active" : (killer.skillTimer <= 0 ? " ready" : ""));
+      b2.className = "skill-slot" + (m2Active ? " active" : (killer.skill2Timer <= 0 ? " ready" : ""));
+      b3.className = "skill-slot" + (m3Active ? " active" : (killer.skill3Timer <= 0 ? " ready" : ""));
+
+      tcBtn.textContent = isDiving ? "DIVE!" : (killer.attackCd > 0 ? "SLASH " + killer.attackCd.toFixed(1) : "SLASH");
+      tb1.textContent = killer.skillTimer > 0 ? activeKillerDef.move1Name.split(" ")[0] + " " + Math.ceil(killer.skillTimer) + "s" : activeKillerDef.move1Name;
+      tb2.textContent = killer.ascensionTimer > 0 ? "DIVE!" : (killer.voidRushActive ? "RUSH!" : (killer.pursuitCharging ? "CHARGE!" : (killer.skill2Timer > 0 ? activeKillerDef.move2Name.split(" ")[0] + " " + Math.ceil(killer.skill2Timer) + "s" : activeKillerDef.move2Name)));
+      tb3.textContent = killer.skill3Timer > 0 ? activeKillerDef.move3Name.split(" ")[0] + " " + Math.ceil(killer.skill3Timer) + "s" : activeKillerDef.move3Name;
     } else {
       cBtn.textContent = player.crouching ? "[C] STAND" : "[C] CROUCH";
+      cBtn.className = "skill-slot" + (player.crouching ? " ready" : "");
       b3.style.display = "none";
       tb3.style.display = "none";
+      if (tRep) tRep.style.display = "flex";
       kmEl.style.display = "flex";
-      var rDef = SURVIVOR_MAP[role] || SURVIVOR_DEFS[0];
-      b1.textContent = player.skillCd > 0 ? "[F] " + rDef.skill + " " + player.skillCd.toFixed(1) + "s" : "[F] " + rDef.skill;
-      b2.textContent = player.skill2Cd > 0 ? "[G] " + rDef.skill2 + " " + player.skill2Cd.toFixed(1) + "s" : "[G] " + rDef.skill2;
-      b1.className = "skill-slot" + (player.skillCd <= 0 ? " ready" : "");
-      b2.className = "skill-slot" + (player.skill2Cd <= 0 ? " ready" : "");
 
-      document.getElementById("killer-m1-name").textContent = activeKillerDef.move1Name;
-      document.getElementById("killer-m2-name").textContent = activeKillerDef.move2Name;
-      document.getElementById("killer-m3-name").textContent = activeKillerDef.move3Name;
-      document.getElementById("killer-m1-cd").textContent = killer.stunImmunityTimer > 0 ? "IMMUNE " + killer.stunImmunityTimer.toFixed(1) + "s" : (killer.skillTimer > 0 ? killer.skillTimer.toFixed(1) + "s" : "ACTIVE");
-      document.getElementById("killer-m2-cd").textContent = killer.skill2Timer > 0 ? killer.skill2Timer.toFixed(1) + "s" : "READY";
-      document.getElementById("killer-m3-cd").textContent = killer.skill3Timer > 0 ? killer.skill3Timer.toFixed(1) + "s" : "READY";
+      var rDef = SURVIVOR_MAP[role] || SURVIVOR_DEFS[0];
+      var m1Name = (SURVIVOR_MOVES[role] && SURVIVOR_MOVES[role].m1) || rDef.m1 || rDef.skill || "SKILL 1";
+      var m2Name = (SURVIVOR_MOVES[role] && SURVIVOR_MOVES[role].m2) || rDef.m2 || rDef.skill2 || "SKILL 2";
+
+      if (player.helplessTimer > 0) {
+        b1.textContent = "[F] HELPLESS (" + Math.ceil(player.helplessTimer) + "s)";
+        b1.className = "skill-slot";
+      } else if (player.skillCd > 0) {
+        b1.textContent = "[F] " + m1Name + " (" + Math.ceil(player.skillCd) + "s)";
+        b1.className = "skill-slot";
+      } else {
+        b1.textContent = "[F] " + m1Name + " READY";
+        b1.className = "skill-slot ready";
+      }
+
+      if (player.helplessTimer > 0) {
+        b2.textContent = "[G] HELPLESS (" + Math.ceil(player.helplessTimer) + "s)";
+        b2.className = "skill-slot";
+      } else if (player.warpTimer > 0) {
+        b2.textContent = "[G] WARPING " + player.warpTimer.toFixed(1) + "s";
+        b2.className = "skill-slot active";
+      } else if (player.skill2Cd > 0) {
+        b2.textContent = "[G] " + m2Name + " (" + Math.ceil(player.skill2Cd) + "s)";
+        b2.className = "skill-slot";
+      } else {
+        b2.textContent = "[G] " + m2Name + " READY";
+        b2.className = "skill-slot ready";
+      }
+
+      tcBtn.textContent = player.crouching ? "STAND" : "CROUCH";
+      tb1.textContent = player.helplessTimer > 0 ? "HELPLESS" : (player.skillCd > 0 ? m1Name + " " + Math.ceil(player.skillCd) + "s" : m1Name);
+      tb2.textContent = player.helplessTimer > 0 ? "HELPLESS" : (player.warpTimer > 0 ? "WARPING" : (player.skill2Cd > 0 ? m2Name + " " + Math.ceil(player.skill2Cd) + "s" : m2Name));
     }
   }
 
@@ -1996,12 +2067,20 @@ ${standaloneBlock}
     killer.y = getFloorY(killer.x, killer.z, 0);
     killer.tx = killer.x; killer.ty = killer.y; killer.tz = killer.z; killer.trotY = 0;
     killer.stamina = 100;
+    killer.sprinting = false;
+    killer.exhaustTimer = 0;
     killer.stunTimer = 0;
     killer.stunImmunityTimer = 0;
+    killer.slowTimer = 0;
+    killer.lungeTimer = 0;
     killer.skillTimer = 0; killer.skill2Timer = 0; killer.skill3Timer = 0; killer.attackCd = 0;
-    killer.voidRushActive = false; killer.voidRushHeld = false;
-    killer.pursuitCharging = false; killer.pursuitChargeHeld = false;
+    killer.activeMoveIdx = 0; killer.activeMoveFlash = 0;
+    killer.rageTimer = 0; killer.unstoppableTimer = 0; killer.speedBoostTimer = 0;
+    killer.bloodMeter = 0; killer.bloodHuntTimer = 0;
+    killer.voidRushActive = false; killer.voidRushElapsed = 0; killer.voidRushHeld = false;
+    killer.pursuitCharging = false; killer.pursuitChargeElapsed = 0; killer.pursuitChargeHeld = false;
     killer.ascensionTimer = 0;
+    killer.animState = "NONE"; killer.animTimer = 0;
 
     playAs = killer.playerId === myPlayerId ? "killer" : "survivor";
     mySpectating = false;
@@ -2037,10 +2116,16 @@ ${standaloneBlock}
         player.alive = true; player.escaped = false;
         player.hp = (SURVIVOR_MAP[role] && SURVIVOR_MAP[role].maxHp) || 100;
         player.maxHp = player.hp;
-        player.stamina = 100;
+        player.stamina = 100; player.exhaustTimer = 0;
         player.crouching = false; player.crouchToggle = false;
         player.sk8Timer = 0; player.sk8BounceCd = 0; player.sk8BounceTimer = 0; player.sk8BounceCount = 0;
         player.dashTimer = 0; player.chargeTimer = 0; player.slateskinTimer = 0;
+        player.shieldTimer = 0; player.invisTimer = 0; player.stealthTimer = 0;
+        player.slowTimer = 0; player.entangleStunTimer = 0; player.bleedTimer = 0;
+        player.burnTimer = 0; player.helplessTimer = 0; player.hallucination = 0;
+        player.revealTimer = 0; player.warpTimer = 0; player.pulseTimer = 0;
+        player.chanceCharges = 0; player.weaknessStacks = 0; player.oblation = 0; player.secondLifeUsed = false;
+        player.invuln = 0; player.hitBoost = 0;
         player.skillCd = 0; player.skill2Cd = 0;
       }
       camYaw = 0; targetYaw = 0; camPitch = 0.36; targetPitch = 0.36;
@@ -2104,6 +2189,9 @@ ${standaloneBlock}
       }
       killer.stunTimer = sk.stunTimer;
       killer.stunImmunityTimer = sk.stunImmunityTimer;
+      killer.slowTimer = sk.slowTimer || 0;
+      killer.unstoppableTimer = sk.unstoppableTimer || 0;
+      killer.speedBoostTimer = sk.speedBoostTimer || 0;
       killer.rageTimer = sk.rageTimer;
       killer.bloodMeter = sk.bloodMeter;
       killer.bloodHuntTimer = sk.bloodHuntTimer;
@@ -2112,6 +2200,8 @@ ${standaloneBlock}
       killer.ascensionTimer = sk.ascensionTimer;
       killer.pursuitCharging = sk.pursuitCharging;
       killer.pursuitChargeElapsed = sk.pursuitChargeElapsed;
+      killer.activeMoveIdx = sk.activeMoveIdx || 0;
+      killer.activeMoveFlash = sk.activeMoveFlash || 0;
       killer.animState = sk.animState;
       killer.animTimer = sk.animTimer;
       killer.skillTimer = sk.skillTimer;
@@ -2142,6 +2232,7 @@ ${standaloneBlock}
           player.shieldTimer = rs.shieldTimer;
           player.invisTimer = rs.invisTimer;
           player.stealthTimer = rs.stealthTimer;
+          player.slowTimer = rs.slowTimer || 0;
           player.entangleStunTimer = rs.entangleStunTimer;
           player.bleedTimer = rs.bleedTimer;
           player.burnTimer = rs.burnTimer;
@@ -2249,29 +2340,45 @@ ${standaloneBlock}
   function triggerAction(act) {
     if (state !== "PLAYING" || mySpectating) return;
     var aimAng = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
-    if (act === "skill1" && playAs === "survivor" && role === "guest" && player.skillCd <= 0 && player.helplessTimer <= 0) {
-      player.chargeTimer = 0.72;
+    if (act === "skill2" && playAs === "survivor" && role === "guest" && player.skill2Cd <= 0 && player.helplessTimer <= 0) {
+      player.chargeTimer = 0.55;
       player.chargeAng = aimAng;
-      player.skillCd = 13;
+      player.skill2Cd = 16;
     }
     if (act === "skill1" && playAs === "survivor" && role === "veeronica" && player.skillCd <= 0 && player.helplessTimer <= 0) {
-      player.sk8Timer = 3.2;
+      player.sk8Timer = 2.8;
       player.sk8BounceCount = 0;
       player.sk8BounceCd = 0;
       player.sk8BounceTimer = 0;
-      player.skillCd = 13;
-    }
-    if (act === "skill1" && playAs === "survivor" && role === "builder" && player.skillCd <= 0 && player.helplessTimer <= 0) {
       player.skillCd = 14;
     }
-    if (act === "skill2" && playAs === "killer" && killer.skill2Timer <= 0 && killer.stunTimer <= 0) {
-      if (activeKillerDef.id === "noli") {
-        killer.voidRushHeld = true;
-      } else if (activeKillerDef.id === "guest666") {
-        killer.pursuitChargeHeld = true;
+    if (act === "skill1" && playAs === "survivor" && role === "builder" && player.skillCd <= 0 && player.helplessTimer <= 0) {
+      player.skillCd = 18;
+    }
+    if (playAs === "killer" && killer.stunTimer <= 0) {
+      if (act === "skill1" && killer.skillTimer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && killer.ascensionTimer <= 0) {
+        killer.activeMoveIdx = 1;
+        killer.activeMoveFlash = 0.5;
+      } else if (act === "skill2") {
+        if (activeKillerDef.id === "nosferatu" && killer.ascensionTimer > 0) {
+          killer.activeMoveIdx = 2;
+          killer.activeMoveFlash = 0.45;
+        } else if (killer.skill2Timer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && killer.ascensionTimer <= 0) {
+          killer.activeMoveIdx = 2;
+          killer.activeMoveFlash = 0.5;
+          if (activeKillerDef.id === "noli") {
+            killer.voidRushHeld = true;
+          } else if (activeKillerDef.id === "guest666") {
+            killer.pursuitChargeHeld = true;
+          }
+        }
+      } else if (act === "skill3" && killer.skill3Timer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && killer.ascensionTimer <= 0) {
+        killer.activeMoveIdx = 3;
+        killer.activeMoveFlash = 0.55;
       }
     }
     sendWs({ type: "action", action: act, aimAng: aimAng });
+    syncHudAbilities();
   }
 
   function releaseHold() {
@@ -2303,6 +2410,13 @@ ${standaloneBlock}
       arcEl.style.stroke = "#ff2e4c";
       timeEl.textContent = Math.round(pFrac * 100) + "%";
       labelEl.textContent = playAs === "killer" ? "DEMONIC PURSUIT · RELEASE [G]" : "GUEST 666 CHARGING!";
+    } else if (state === "PLAYING" && activeKillerDef.id === "nosferatu" && killer.ascensionTimer > 0) {
+      var aFrac = Math.max(0, Math.min(1, killer.ascensionTimer / 2.6));
+      gaugeEl.classList.add("visible");
+      arcEl.style.strokeDashoffset = (220 * (1 - aFrac)).toFixed(1);
+      arcEl.style.stroke = killer.ascensionTimer < 0.7 ? "#ff3b5c" : "#f43f5e";
+      timeEl.textContent = killer.ascensionTimer.toFixed(1) + "s";
+      labelEl.textContent = playAs === "killer" ? "[G / CLICK] NIGHT DIVE" : "NOSFERATU ASCENSION!";
     } else {
       gaugeEl.classList.remove("visible");
     }
@@ -2496,7 +2610,7 @@ ${standaloneBlock}
         // Human Killer Movement
         var kInF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
         var kInR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
-        var kWantsSprint = killer.stunTimer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && (keys["shift"] || keys["sprint_btn"]) && (kInF !== 0 || kInR !== 0) && killer.stamina > 0.5 && killer.exhaustTimer <= 0;
+        var kWantsSprint = killer.stunTimer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && killer.ascensionTimer <= 0 && (keys["shift"] || keys["sprint_btn"]) && (kInF !== 0 || kInR !== 0) && killer.stamina > 0.5 && killer.exhaustTimer <= 0;
         killer.sprinting = kWantsSprint;
         if (killer.sprinting) {
           killer.stamina = Math.max(0, killer.stamina - 19 * dt);
@@ -2509,22 +2623,31 @@ ${standaloneBlock}
         var kmx = kfx * kInF + krx * kInR, kmz = kfz * kInF + krz * kInR;
         var kmLen = Math.hypot(kmx, kmz);
         var kPrevX = killer.x, kPrevZ = killer.z;
-        if (killer.stunTimer <= 0 && !killer.voidRushActive && !killer.pursuitCharging && killer.ascensionTimer <= 0 && kmLen > 0.01) {
+        if (killer.stunTimer <= 0 && (killer.voidRushActive || killer.pursuitCharging || killer.ascensionTimer > 0)) {
+          var kSteerAng = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
+          var kSteerRate = killer.voidRushActive ? 6.5 : 10.0;
+          killer.rotY += angleDiff(killer.rotY, kSteerAng) * Math.min(1, dt * kSteerRate);
+        } else if (killer.stunTimer <= 0 && kmLen > 0.01) {
           kmx /= kmLen; kmz /= kmLen;
-          var kSpd = killer.sprinting ? (activeKillerDef.sprintSpeed || 10.6) : (activeKillerDef.speed || 7.2);
-          if (killer.rageTimer > 0 || killer.bloodHuntTimer > 0) kSpd *= 1.15;
+          var kSpd = killer.sprinting ? (activeKillerDef.sprintSpeed || 10.6) : (activeKillerDef.walkSpeed || 6.5);
+          if (killer.rageTimer > 0) kSpd *= 1.12;
+          if (killer.speedBoostTimer > 0) kSpd *= 1.16;
+          if (killer.bloodHuntTimer > 0) kSpd *= 1.14;
+          if (killer.slowTimer > 0) kSpd *= 0.65;
           var knp = resolveCircleCollisions(killer.x + kmx * kSpd * dt, killer.z + kmz * kSpd * dt, 0.65, killer.y);
           killer.x = knp.x; killer.z = knp.z;
           killer.rotY += angleDiff(killer.rotY, Math.atan2(kmx, kmz)) * Math.min(1, dt * 14);
         }
-        var kFl = getFloorY(killer.x, killer.z, killer.y);
-        if (!killer.onGround || killer.y > kFl + 0.05 || killer.vy > 0) {
-          killer.vy -= 22.5 * dt; killer.y += killer.vy * dt;
-          var lkFl = getFloorY(killer.x, killer.z, killer.y);
-          if (killer.y <= lkFl) { killer.y = lkFl; killer.vy = 0; killer.onGround = true; }
-        } else { killer.y = kFl; killer.vy = 0; killer.onGround = true; }
+        if (killer.ascensionTimer <= 0) {
+          var kFl = getFloorY(killer.x, killer.z, killer.y);
+          if (!killer.onGround || killer.y > kFl + 0.05 || killer.vy > 0) {
+            killer.vy -= 22.5 * dt; killer.y += killer.vy * dt;
+            var lkFl = getFloorY(killer.x, killer.z, killer.y);
+            if (killer.y <= lkFl) { killer.y = lkFl; killer.vy = 0; killer.onGround = true; }
+          } else { killer.y = kFl; killer.vy = 0; killer.onGround = true; }
+        }
         var kMoved = Math.hypot(killer.x - kPrevX, killer.z - kPrevZ);
-        if (killer.onGround && killer.stunTimer <= 0 && kMoved > 0.001) killer.walkPhase += kMoved * 1.3;
+        if (killer.onGround && killer.stunTimer <= 0 && killer.ascensionTimer <= 0 && kMoved > 0.001) killer.walkPhase += kMoved * 1.3;
         else killer.walkPhase = relaxWalkPhase(killer.walkPhase, dt);
       }
 
@@ -2574,6 +2697,19 @@ ${standaloneBlock}
     camPos[0] = cCol.x; camPos[2] = cCol.z;
     camPos[1] = Math.max(getFloorY(cCol.x, cCol.z, dCamY) + 0.45, dCamY);
 
+    // Smoothly tick local display cooldowns/flashes between server snapshots
+    if (killer.activeMoveFlash > 0) killer.activeMoveFlash = Math.max(0, killer.activeMoveFlash - dt);
+    if (killer.skillTimer > 0) killer.skillTimer = Math.max(0, killer.skillTimer - dt);
+    if (killer.skill2Timer > 0) killer.skill2Timer = Math.max(0, killer.skill2Timer - dt);
+    if (killer.skill3Timer > 0) killer.skill3Timer = Math.max(0, killer.skill3Timer - dt);
+    if (killer.attackCd > 0) killer.attackCd = Math.max(0, killer.attackCd - dt);
+    if (playAs === "survivor") {
+      if (player.skillCd > 0) player.skillCd = Math.max(0, player.skillCd - dt);
+      if (player.skill2Cd > 0) player.skill2Cd = Math.max(0, player.skill2Cd - dt);
+      if (player.helplessTimer > 0) player.helplessTimer = Math.max(0, player.helplessTimer - dt);
+      if (player.warpTimer > 0) player.warpTimer = Math.max(0, player.warpTimer - dt);
+    }
+
     var distToKiller = Math.hypot(focusEnt.x - killer.x, focusEnt.z - killer.z);
     if (playAs !== "killer") {
       SFX.stepTerror(dt, distToKiller, killer.sprinting, killer.sprinting);
@@ -2582,13 +2718,17 @@ ${standaloneBlock}
       document.getElementById("chase-card").className = "chase-card" + (chaseRatio > 0.35 ? " active" : "");
       document.getElementById("chase-state").textContent = chaseRatio > 0.35 ? "IN CHASE" : "PROXIMITY";
       document.getElementById("chase-timer").textContent = distToKiller.toFixed(0) + "m";
+      document.getElementById("chase-sub").textContent = chaseRatio > 0.35 ? "KILLER NEARBY!" : "TERROR RADIUS";
       document.getElementById("chase-fill").style.width = Math.round(chaseRatio * 100) + "%";
     } else {
       document.getElementById("vignette").style.opacity = "0";
-      document.getElementById("chase-card").className = "chase-card";
-      document.getElementById("chase-state").textContent = killer.stunImmunityTimer > 0 ? "STUN IMMUNE" : "HUNTING";
-      document.getElementById("chase-timer").textContent = killer.stunImmunityTimer > 0 ? killer.stunImmunityTimer.toFixed(1) + "s" : "READY";
-      document.getElementById("chase-fill").style.width = killer.stunImmunityTimer > 0 ? Math.round((killer.stunImmunityTimer / 3.0) * 100) + "%" : "0%";
+      document.getElementById("chase-card").className = "chase-card" + (killer.stunTimer > 0 ? " leaving" : "");
+      document.getElementById("chase-state").textContent = killer.stunTimer > 0 ? "STUNNED!" : (killer.stunImmunityTimer > 0 ? "STUN IMMUNE" : "HUNTING");
+      document.getElementById("chase-timer").textContent = killer.stunTimer > 0 ? killer.stunTimer.toFixed(1) + "s" : (killer.stunImmunityTimer > 0 ? killer.stunImmunityTimer.toFixed(1) + "s" : "READY");
+      var aliveS = 0;
+      for (var alK = 0; alK < survivorBots.length; alK++) if (survivorBots[alK].alive && !survivorBots[alK].escaped) aliveS++;
+      document.getElementById("chase-sub").textContent = killer.stunTimer > 0 ? "RECOVERING..." : (aliveS + " SURVIVORS ACTIVE");
+      document.getElementById("chase-fill").style.width = killer.stunTimer > 0 ? Math.min(100, Math.round((killer.stunTimer / 3.0) * 100)) + "%" : (killer.stunImmunityTimer > 0 ? Math.round((killer.stunImmunityTimer / 3.0) * 100) + "%" : "0%");
     }
 
     if (!mySpectating) {
@@ -2599,13 +2739,47 @@ ${standaloneBlock}
       document.getElementById("hp-bar").style.width = (playAs === "killer" ? 100 : (hpV / maxHpV * 100)) + "%";
       document.getElementById("stam-num").textContent = String(Math.round(stV));
       document.getElementById("stam-bar").style.width = stV + "%";
-      document.getElementById("hud-stance").textContent = playAs === "killer" ? activeKillerDef.name : ((SURVIVOR_MAP[role] && SURVIVOR_MAP[role].name) || role.toUpperCase());
-      var pFlag = [];
-      if (player.sk8Timer > 0) pFlag.push("SK8 " + player.sk8Timer.toFixed(1) + "s");
-      if (killer.stunImmunityTimer > 0 && playAs === "killer") pFlag.push("IMMUNE " + killer.stunImmunityTimer.toFixed(1) + "s");
-      document.getElementById("hud-passive").textContent = pFlag.join(" · ");
+      var stanceEl = document.getElementById("hud-stance");
+      var passEl = document.getElementById("hud-passive");
+      if (playAs === "killer") {
+        stanceEl.textContent = killer.stunTimer > 0
+          ? ("STUNNED " + killer.stunTimer.toFixed(1) + "s")
+          : (killer.voidRushActive ? "VOID RUSH"
+          : (killer.pursuitCharging ? "CHARGING PURSUIT"
+          : (killer.ascensionTimer > 0 ? "ASCENSION"
+          : (killer.bloodHuntTimer > 0 ? "BLOOD HUNT"
+          : (killer.rageTimer > 0 ? "RAGING PACE"
+          : (killer.slowTimer > 0 ? ("SLOWED " + killer.slowTimer.toFixed(1) + "s")
+          : (killer.sprinting ? "SPRINTING" : activeKillerDef.name)))))));
+        stanceEl.style.color = killer.stunTimer > 0 ? "#fde047" : ((killer.rageTimer > 0 || killer.bloodHuntTimer > 0) ? "#ff3b5c" : (killer.voidRushActive ? "#c084fc" : "#a1a1aa"));
+        var kFlag = [];
+        if (activeKillerDef.id === "guest666") kFlag.push("BLOOD " + Math.round(killer.bloodMeter || 0) + "%");
+        if (killer.unstoppableTimer > 0) kFlag.push("UNSTOPPABLE " + killer.unstoppableTimer.toFixed(1) + "s");
+        if (killer.stunImmunityTimer > 0) kFlag.push("IMMUNE " + killer.stunImmunityTimer.toFixed(1) + "s");
+        if (killer.speedBoostTimer > 0) kFlag.push("HASTE " + killer.speedBoostTimer.toFixed(1) + "s");
+        passEl.textContent = kFlag.join(" · ");
+      } else {
+        var rInfo = SURVIVOR_MAP[role];
+        stanceEl.textContent = player.entangleStunTimer > 0
+          ? ("ENTANGLED " + player.entangleStunTimer.toFixed(1) + "s")
+          : (player.helplessTimer > 0 ? ("HELPLESS " + player.helplessTimer.toFixed(1) + "s")
+          : (player.bleedTimer > 0 ? ("BLEEDING " + player.bleedTimer.toFixed(1) + "s")
+          : (player.burnTimer > 0 ? ("BURNING " + player.burnTimer.toFixed(1) + "s")
+          : (player.slateskinTimer > 0 ? ("SLATESKIN " + player.slateskinTimer.toFixed(1) + "s")
+          : (player.crouching ? "CROUCH · STEALTH"
+          : (player.sk8Timer > 0 ? ("SK8 BOOST " + player.sk8Timer.toFixed(1) + "s")
+          : (!player.onGround ? "AIRBORNE" : ("ROLE: " + ((rInfo && rInfo.name) || role).toUpperCase()))))))));
+        stanceEl.style.color = player.entangleStunTimer > 0 ? "#4ade80" : ((player.helplessTimer > 0 || player.bleedTimer > 0) ? "#f87171" : (player.burnTimer > 0 ? "#fb923c" : (player.crouching ? "#7dd3fc" : (player.sk8Timer > 0 ? "#f472b6" : "#a1a1aa"))));
+        if (player.warpTimer > 0) passEl.textContent = "c00lgui WARPING " + player.warpTimer.toFixed(1) + "s";
+        else if (role === "chance") passEl.textContent = "CHARGES: " + player.chanceCharges + " · WEAK: " + player.weaknessStacks;
+        else if (role === "twotime") passEl.textContent = player.secondLifeUsed ? "2ND LIFE USED" : ("OBLATION: " + player.oblation + "%");
+        else if (player.shieldTimer > 0) passEl.textContent = "SHIELDED " + Math.ceil(player.shieldTimer) + "s";
+        else if (player.stealthTimer > 0 || player.invisTimer > 0) passEl.textContent = "STEALTHED";
+        else passEl.textContent = "";
+      }
     }
 
+    syncHudAbilities();
     updateVoidGaugeUI();
   }
 
@@ -2865,6 +3039,8 @@ ${standaloneBlock}
     keys[uk] = false;
     if (uk === "g") releaseHold();
   });
+  window.addEventListener("pointerup", releaseHold);
+  window.addEventListener("pointercancel", releaseHold);
   window.addEventListener("blur", function() { dragging = false; keys = {}; releaseHold(); });
 
   function togglePointerLock() {

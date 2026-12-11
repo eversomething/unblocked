@@ -93,6 +93,7 @@ interface KillerEntity {
   skillTimer: number;
   skill2Timer: number;
   skill3Timer: number;
+  activeMoveIdx: number;
   activeMoveFlash: number;
   rageTimer: number;
   unstoppableTimer: number;
@@ -103,6 +104,7 @@ interface KillerEntity {
   voidRushElapsed: number;
   voidRushMax: number;
   voidRushHeld: boolean;
+  voidRushAiDur: number;
   ascensionTimer: number;
   pursuitCharging: boolean;
   pursuitChargeElapsed: number;
@@ -128,6 +130,7 @@ interface KillerEntity {
   attackCd: number;
   animState: string;
   animTimer: number;
+  lungeKind: string;
   flashlight: boolean;
 }
 
@@ -147,12 +150,17 @@ interface ProjectileObj {
   dmg: number;
   hitRadius: number;
   stunPlayer?: number;
+  entangle?: boolean;
   burn?: number;
   bleed?: number;
   slow?: number;
+  helpless?: number;
+  reveal?: number;
   halluc?: number;
   homing?: boolean;
+  passWalls?: boolean;
   pullToKiller?: boolean;
+  pullRadius?: number;
   flapSeed?: number;
 }
 
@@ -600,6 +608,7 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       skillTimer: isAiKiller ? 4.5 : 0,
       skill2Timer: isAiKiller ? 7.0 : 0,
       skill3Timer: isAiKiller ? 9.0 : 0,
+      activeMoveIdx: 0,
       activeMoveFlash: 0,
       rageTimer: 0,
       unstoppableTimer: 0,
@@ -610,6 +619,7 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       voidRushElapsed: 0,
       voidRushMax: 5.0,
       voidRushHeld: false,
+      voidRushAiDur: 1.8,
       ascensionTimer: 0,
       pursuitCharging: false,
       pursuitChargeElapsed: 0,
@@ -635,6 +645,7 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       attackCd: 0,
       animState: 'NONE',
       animTimer: 0,
+      lungeKind: '',
       flashlight: true,
     };
 
@@ -744,9 +755,13 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
     }
     damageSurvivor(match, tgt, dmgAmt, true);
     if (k.killerId === 'slasher' || k.killerId === 'nosferatu') {
-      tgt.bleedTimer = Math.max(tgt.bleedTimer, 3.8);
+      tgt.bleedTimer = Math.max(tgt.bleedTimer, 4.0);
     }
-    if (k.killerId === 'johndoe' || k.killerId === '1x1x1x1') {
+    if (k.killerId === 'corruptor' || k.killerId === '1x1x1x1') {
+      tgt.bleedTimer = Math.max(tgt.bleedTimer, 4.0);
+      tgt.slowTimer = Math.max(tgt.slowTimer, 0.9);
+    }
+    if (k.killerId === 'johndoe') {
       tgt.burnTimer = Math.max(tgt.burnTimer, 3.5);
     }
     if (k.killerId === 'guest666') {
@@ -1065,9 +1080,19 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
     }
   }
 
+  function finishVoidRush(match: MatchRuntime) {
+    const k = match.killer;
+    if (!k.voidRushActive) return;
+    const usedFrac = Math.min(1, k.voidRushElapsed / Math.max(0.5, k.voidRushMax));
+    k.voidRushActive = false;
+    k.voidRushHeld = false;
+    k.skill2Timer = Math.max(k.skill2Timer, Number((3.8 + usedFrac * 6.7).toFixed(1)));
+  }
+
   function handleKillerAction(match: MatchRuntime, action: string, aimAng?: number) {
     const k = match.killer;
     const ang = typeof aimAng === 'number' && Number.isFinite(aimAng) ? aimAng : k.rotY;
+    const isCorruptor = k.killerId === 'corruptor' || k.killerId === '1x1x1x1';
     if (action === 'melee') {
       performKillerMelee(match, ang);
       return;
@@ -1085,122 +1110,193 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       k.rotY = ang;
       k.animState = 'SKILL_CAST';
       k.animTimer = 0.45;
-      k.activeMoveFlash = 0.55;
-      addEvent(match, 'sfx', { sound: 'proj' });
+      k.activeMoveIdx = 1;
+      k.activeMoveFlash = 1.0;
 
       if (k.killerId === 'slasher') {
-        k.lungeTimer = 0.24;
+        k.lungeTimer = 0.34;
         k.lungeAng = ang;
-        k.lungeDmg = 20;
-        for (const s of match.survivors) {
-          if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 3.6 && Math.abs(s.y - k.y) < 2.2) {
-            s.helplessTimer = Math.max(s.helplessTimer, 4.0);
-            damageSurvivor(match, s, 20, true);
-          }
-        }
+        k.lungeDmg = 26;
+        k.lungeKind = 'behead';
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.4,
+          y: k.y + 1.5,
+          z: k.z + Math.cos(ang) * 1.4,
+          rotY: ang,
+          roll: 0.04,
+          color: [1.0, 0.14, 0.14],
+          scale: 1.75,
+        });
       } else if (k.killerId === 'rascal') {
+        addEvent(match, 'sfx', { sound: 'proj' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.0,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.0,
+          rotY: ang,
+          roll: -0.4,
+          color: [1.0, 0.25, 0.12],
+          scale: 1.0,
+        });
         match.projectiles.push({
           kind: 'brick',
-          x: k.x + Math.sin(ang) * 1.1,
+          x: k.x + Math.sin(ang) * 1.0,
           y: k.y + 1.35,
-          z: k.z + Math.cos(ang) * 1.1,
-          vx: Math.sin(ang) * 18,
+          z: k.z + Math.cos(ang) * 1.0,
+          vx: Math.sin(ang) * 18.5,
           vy: 0,
-          vz: Math.cos(ang) * 18,
+          vz: Math.cos(ang) * 18.5,
           rotY: ang,
           roll: 0,
-          color: [1.0, 0.25, 0.2],
-          life: 1.8,
-          dmg: 16,
-          hitRadius: 1.05,
-          slow: 3.5,
+          color: [1.0, 0.18, 0.12],
+          coreColor: [1.0, 0.75, 0.25],
+          life: 2.3,
+          dmg: 20,
+          hitRadius: 1.15,
+          slow: 2.2,
+          reveal: 5.0,
+          passWalls: true,
         });
       } else if (k.killerId === 'johndoe') {
-        k.corruptSpikeRemaining = 11;
-        k.corruptSpikeTimer = 0.05;
-        k.corruptSpikeX = k.x + Math.sin(ang) * 1.6;
-        k.corruptSpikeZ = k.z + Math.cos(ang) * 1.6;
+        addEvent(match, 'sfx', { sound: 'slash' });
+        k.corruptSpikeRemaining = 7;
+        k.corruptSpikeTimer = 0.02;
+        k.corruptSpikeX = k.x + Math.sin(ang) * 2.1;
+        k.corruptSpikeZ = k.z + Math.cos(ang) * 2.1;
         k.corruptSpikeAng = ang;
-      } else if (k.killerId === '1x1x1x1') {
-        for (let d = -1; d <= 1; d += 2) {
-          const sa = ang + d * 0.09;
-          match.projectiles.push({
-            kind: 'slashLine',
-            x: k.x + Math.sin(sa) * 1.1,
-            y: k.y + 1.28,
-            z: k.z + Math.cos(sa) * 1.1,
-            vx: Math.sin(sa) * 17.5,
-            vy: 0,
-            vz: Math.cos(sa) * 17.5,
-            rotY: sa,
-            roll: d * 0.35,
-            color: [0.16, 1.0, 0.32],
-            coreColor: [0.9, 1.0, 0.92],
-            life: 1.65,
-            dmg: 22,
-            hitRadius: 1.15,
-            burn: 4.0,
-          });
-        }
-      } else if (k.killerId === 'noli') {
-        let bestDist = 1e9;
-        let tgtGen = match.world.generators[0];
-        for (const g of match.world.generators) {
-          const gd = Math.hypot(g.x - k.x, g.z - k.z);
-          if (!g.done && gd < bestDist) {
-            bestDist = gd;
-            tgtGen = g;
-          }
-        }
-        if (tgtGen) {
-          for (const s of match.survivors) {
-            if (s.alive && !s.escaped && Math.hypot(s.x - tgtGen.x, s.z - tgtGen.z) < 16) {
-              s.revealTimer = Math.max(s.revealTimer, 5.5);
-              s.hallucination = Math.min(1, s.hallucination + 0.65);
-            }
-          }
-          spawnParticles(match, tgtGen.x, 1.5, tgtGen.z, 6, 3, [0.78, 0.32, 1.0], 0.24, 12);
-        }
-      } else if (k.killerId === 'guest666') {
-        k.speedBoostTimer = Math.max(k.speedBoostTimer, 3.8);
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.3,
+          y: k.y + 1.44,
+          z: k.z + Math.cos(ang) * 1.3,
+          rotY: ang,
+          roll: 0.25,
+          color: [1.0, 0.28, 0.14],
+          scale: 1.45,
+        });
+      } else if (isCorruptor) {
+        addEvent(match, 'sfx', { sound: 'slash' });
+        const slant = Math.random() < 0.5 ? 0.54 : -0.54;
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.3,
+          y: k.y + 1.42,
+          z: k.z + Math.cos(ang) * 1.3,
+          rotY: ang,
+          roll: slant,
+          color: [0.22, 1.0, 0.35],
+          scale: 1.4,
+        });
         match.projectiles.push({
           kind: 'slashLine',
-          x: k.x + Math.sin(ang) * 1.2,
+          x: k.x + Math.sin(ang) * 0.9,
           y: k.y + 1.35,
-          z: k.z + Math.cos(ang) * 1.2,
-          vx: Math.sin(ang) * 20,
+          z: k.z + Math.cos(ang) * 0.9,
+          vx: Math.sin(ang) * 17.8,
           vy: 0,
-          vz: Math.cos(ang) * 20,
+          vz: Math.cos(ang) * 17.8,
+          rotY: ang,
+          roll: slant,
+          color: [0.22, 1.0, 0.35],
+          coreColor: [0.85, 1.0, 0.85],
+          life: 2.5,
+          dmg: 20,
+          hitRadius: 1.45,
+          slow: 2.0,
+          entangle: true,
+          pullToKiller: true,
+          passWalls: true,
+        });
+      } else if (k.killerId === 'noli') {
+        addEvent(match, 'sfx', { sound: 'proj' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.0,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.0,
+          rotY: ang,
+          roll: 0.4,
+          color: [0.78, 0.32, 1.0],
+          scale: 1.05,
+        });
+        match.projectiles.push({
+          kind: 'nova',
+          x: k.x + Math.sin(ang) * 1.0,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.0,
+          vx: Math.sin(ang) * 18.5,
+          vy: 0,
+          vz: Math.cos(ang) * 18.5,
           rotY: ang,
           roll: 0,
-          color: [1.0, 0.16, 0.2],
+          color: [0.72, 0.26, 1.0],
+          coreColor: [0.95, 0.85, 1.0],
+          life: 1.5,
+          dmg: 22,
+          hitRadius: 1.35,
+          slow: 2.0,
+          halluc: 0.45,
+          pullRadius: 7.5,
+        });
+      } else if (k.killerId === 'guest666') {
+        addEvent(match, 'sfx', { sound: 'slash' });
+        k.bloodMeter = Math.min(100, k.bloodMeter + 15);
+        k.speedBoostTimer = Math.max(k.speedBoostTimer, 2.5);
+        const slant = Math.random() < 0.5 ? 0.5 : -0.5;
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.3,
+          y: k.y + 1.42,
+          z: k.z + Math.cos(ang) * 1.3,
+          rotY: ang,
+          roll: slant,
+          color: [1.0, 0.14, 0.18],
+          scale: 1.45,
+        });
+        match.projectiles.push({
+          kind: 'slashLine',
+          x: k.x + Math.sin(ang) * 0.9,
+          y: k.y + 1.35,
+          z: k.z + Math.cos(ang) * 0.9,
+          vx: Math.sin(ang) * 19.2,
+          vy: 0,
+          vz: Math.cos(ang) * 19.2,
+          rotY: ang,
+          roll: slant,
+          color: [1.0, 0.14, 0.18],
           coreColor: [1.0, 0.72, 0.72],
-          life: 1.35,
-          dmg: 14,
-          hitRadius: 1.2,
+          life: 2.2,
+          dmg: 20,
+          hitRadius: 1.45,
+          slow: 1.8,
           bleed: 4.0,
+          reveal: 6.0,
+          passWalls: true,
         });
       } else if (k.killerId === 'nosferatu') {
-        for (let b = -1; b <= 1; b++) {
-          const ba = ang + b * 0.22;
+        addEvent(match, 'sfx', { sound: 'skill' });
+        const batOff = [-0.28, 0, 0.28];
+        for (let b = 0; b < batOff.length; b++) {
+          const ba = ang + batOff[b];
+          const bx0 = k.x + Math.sin(ba) * 1.05;
+          const bz0 = k.z + Math.cos(ba) * 1.05;
+          spawnParticles(match, bx0, k.y + 1.45, bz0, 3.5, 1.5, [0.95, 0.14, 0.32], 0.16, 5);
           match.projectiles.push({
             kind: 'bloodBat',
-            x: k.x + Math.sin(ba) * 1.15,
-            y: k.y + 1.45,
-            z: k.z + Math.cos(ba) * 1.15,
-            vx: Math.sin(ba) * 16.5,
+            x: bx0,
+            y: k.y + 1.42,
+            z: bz0,
+            vx: Math.sin(ba) * 15.8,
             vy: 0,
-            vz: Math.cos(ba) * 16.5,
+            vz: Math.cos(ba) * 15.8,
             rotY: ba,
-            roll: b * 0.25,
-            color: [0.95, 0.12, 0.30],
-            coreColor: [1.0, 0.78, 0.85],
-            life: 2.35,
+            roll: (b - 1) * 0.25,
+            color: [0.95, 0.14, 0.32],
+            coreColor: [1.0, 0.72, 0.84],
+            life: 2.8,
             dmg: 16,
             hitRadius: 1.15,
             bleed: 3.5,
+            reveal: 5.0,
             homing: true,
-            flapSeed: b * 1.9,
+            flapSeed: b * 2.1,
           });
         }
       }
@@ -1213,64 +1309,153 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         k.voidRushHeld = true;
         return;
       }
-      if (k.skill2Timer > 0 || k.voidRushActive || k.pursuitCharging) return;
-      k.skill2Timer = k.def.skill2Cd;
+      if (k.skill2Timer > 0 || k.voidRushActive || k.pursuitCharging || k.ascensionTimer > 0) return;
       k.rotY = ang;
-      k.activeMoveFlash = 0.55;
-      addEvent(match, 'sfx', { sound: 'skill' });
+      k.activeMoveIdx = 2;
+      k.activeMoveFlash = 1.0;
 
-      if (k.killerId === 'slasher') {
-        k.animState = 'MELEE_SLASH';
-        k.animTimer = 0.55;
-        k.lungeTimer = 0.36;
-        k.lungeAng = ang;
-        k.lungeDmg = 34;
-      } else if (k.killerId === 'rascal') {
-        k.animState = 'LUNGE';
-        k.animTimer = 0.85;
-        k.lungeTimer = 0.72;
-        k.lungeAng = ang;
-        k.lungeDmg = 28;
-      } else if (k.killerId === 'johndoe') {
-        if (match.killerHazards.length >= 16) match.killerHazards.shift();
-        match.killerHazards.push({
-          kind: 'footprint',
-          x: k.x + Math.sin(ang) * 1.5,
-          y: k.y,
-          z: k.z + Math.cos(ang) * 1.5,
-          r: 2.6,
-          life: 26,
-          tickCd: 0,
-        });
-      } else if (k.killerId === '1x1x1x1') {
-        match.projectiles.push({
-          kind: 'nova',
-          x: k.x + Math.sin(ang) * 1.1,
-          y: k.y + 1.25,
-          z: k.z + Math.cos(ang) * 1.1,
-          vx: Math.sin(ang) * 18.5,
-          vy: 0,
-          vz: Math.cos(ang) * 18.5,
-          rotY: ang,
-          roll: 0,
-          color: [0.2, 1.0, 0.38],
-          life: 1.55,
-          dmg: 14,
-          hitRadius: 1.1,
-          stunPlayer: 1.9,
-        });
-      } else if (k.killerId === 'noli') {
+      if (k.killerId === 'noli') {
         k.voidRushActive = true;
         k.voidRushElapsed = 0;
         k.voidRushMax = 5.0;
         k.voidRushHeld = true;
-      } else if (k.killerId === 'guest666') {
+        k.voidRushAiDur = 1.8;
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.3,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.3,
+          rotY: ang,
+          roll: -0.3,
+          color: [0.78, 0.32, 1.0],
+          scale: 1.45,
+        });
+        return;
+      }
+      if (k.killerId === 'guest666') {
         k.pursuitCharging = true;
         k.pursuitChargeElapsed = 0;
         k.pursuitChargeHeld = true;
+        addEvent(match, 'sfx', { sound: 'skill' });
+        return;
+      }
+
+      k.skill2Timer = k.def.skill2Cd;
+
+      if (k.killerId === 'slasher') {
+        k.animState = 'MELEE_SLASH';
+        k.animTimer = 0.55;
+        k.lungeTimer = 0.58;
+        k.lungeAng = ang;
+        k.lungeDmg = k.rageTimer > 0 ? 46 : 36;
+        k.lungeKind = 'gashing';
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.4,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.4,
+          rotY: ang,
+          roll: 0.35,
+          color: [1.0, 0.15, 0.15],
+          scale: 1.55,
+        });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.4,
+          y: k.y + 1.5,
+          z: k.z + Math.cos(ang) * 1.4,
+          rotY: ang,
+          roll: -0.35,
+          color: [1.0, 0.72, 0.72],
+          scale: 1.45,
+        });
+      } else if (k.killerId === 'rascal') {
+        k.animState = 'LUNGE';
+        k.animTimer = 0.85;
+        k.lungeTimer = 0.74;
+        k.lungeAng = ang;
+        k.lungeDmg = 34;
+        k.lungeKind = 'walkspeed';
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.3,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.3,
+          rotY: ang,
+          roll: -0.35,
+          color: [1.0, 0.45, 0.1],
+          scale: 1.55,
+        });
+      } else if (k.killerId === 'johndoe') {
+        addEvent(match, 'sfx', { sound: 'genDone' });
+        const dfPos = match.world.resolveCircleCollisions(k.x + Math.sin(ang) * 1.6, k.z + Math.cos(ang) * 1.6, 0.45, k.y);
+        let fpCount = 0;
+        for (const hz of match.killerHazards) {
+          if (hz.kind === 'footprint') fpCount++;
+        }
+        if (fpCount >= 3) {
+          const oldIdx = match.killerHazards.findIndex((hz) => hz.kind === 'footprint');
+          if (oldIdx !== -1) match.killerHazards.splice(oldIdx, 1);
+        }
+        const fy = match.world.getFloorY(dfPos.x, dfPos.z, k.y);
+        match.killerHazards.push({
+          kind: 'footprint',
+          x: dfPos.x,
+          y: fy,
+          z: dfPos.z,
+          r: 2.6,
+          life: 32.0,
+          tickCd: 0,
+        });
+        spawnParticles(match, dfPos.x, fy + 0.4, dfPos.z, 4, 1.8, [1.0, 0.22, 0.14], 0.2, 10);
+      } else if (isCorruptor) {
+        k.animState = 'SKILL_CAST';
+        k.animTimer = 0.45;
+        addEvent(match, 'sfx', { sound: 'slash' });
+        const fanOffsets = [-0.24, 0, 0.24];
+        for (let fi = 0; fi < fanOffsets.length; fi++) {
+          const fa = ang + fanOffsets[fi];
+          const slantF = fi === 0 ? -0.52 : fi === 2 ? 0.52 : 0.28;
+          addEvent(match, 'slashArc', {
+            x: k.x + Math.sin(fa) * 1.3,
+            y: k.y + 1.44,
+            z: k.z + Math.cos(fa) * 1.3,
+            rotY: fa,
+            roll: slantF,
+            color: [0.22, 1.0, 0.35],
+            scale: 1.25,
+          });
+          match.projectiles.push({
+            kind: 'slashLine',
+            x: k.x + Math.sin(fa) * 0.9,
+            y: k.y + 1.35,
+            z: k.z + Math.cos(fa) * 0.9,
+            vx: Math.sin(fa) * 16.8,
+            vy: 0,
+            vz: Math.cos(fa) * 16.8,
+            rotY: fa,
+            roll: slantF,
+            color: [0.22, 1.0, 0.35],
+            coreColor: [0.85, 1.0, 0.85],
+            life: 2.3,
+            dmg: 22,
+            hitRadius: 1.45,
+            bleed: 3.5,
+            passWalls: true,
+          });
+        }
       } else if (k.killerId === 'nosferatu') {
+        addEvent(match, 'sfx', { sound: 'skill' });
         k.ascensionTimer = 2.6;
-        k.y += 4.2;
+        k.y += 2.2;
+        addEvent(match, 'slashArc', {
+          x: k.x,
+          y: k.y + 0.4,
+          z: k.z,
+          rotY: ang,
+          roll: 0,
+          color: [0.95, 0.14, 0.32],
+          scale: 1.5,
+        });
       }
     } else if (action === 'skill3') {
       if (k.skill3Timer > 0 || k.voidRushActive || k.pursuitCharging || k.ascensionTimer > 0) return;
@@ -1278,87 +1463,165 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       k.rotY = ang;
       k.animState = 'SKILL_CAST';
       k.animTimer = 0.45;
-      k.activeMoveFlash = 0.65;
-      addEvent(match, 'sfx', { sound: 'skill' });
+      k.activeMoveIdx = 3;
+      k.activeMoveFlash = 1.05;
 
       if (k.killerId === 'slasher') {
+        addEvent(match, 'sfx', { sound: 'skill' });
         k.rageTimer = 6.5;
         k.unstoppableTimer = 6.5;
         k.stunTimer = 0;
+        k.stamina = 100;
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped) s.revealTimer = Math.max(s.revealTimer, 6.0);
+        }
+        spawnParticles(match, k.x, k.y + 1.3, k.z, 6, 2.5, [1.0, 0.14, 0.14], 0.24, 14);
       } else if (k.killerId === 'rascal') {
-        for (let m = -1; m <= 1; m += 2) {
-          const mp = match.world.resolveCircleCollisions(k.x + m * 2.0, k.z + 1.4, 0.45, k.y);
+        addEvent(match, 'sfx', { sound: 'genDone' });
+        for (let pd = 0; pd < 2; pd++) {
+          const pAng = ang + (pd === 0 ? -0.55 : 0.55);
+          const mp = match.world.resolveCircleCollisions(k.x + Math.sin(pAng) * 2.0, k.z + Math.cos(pAng) * 2.0, 0.55, k.y);
+          if (match.killerMinions.length >= 4) match.killerMinions.shift();
+          const my = match.world.getFloorY(mp.x, mp.z, k.y);
           match.killerMinions.push({
             kind: 'pizzaClone',
             x: mp.x,
-            y: match.world.getFloorY(mp.x, mp.z, k.y),
+            y: my,
             z: mp.z,
-            rotY: ang,
-            life: 14,
+            rotY: pAng,
+            life: 15.0,
             dmg: 15,
-            speed: 7.8,
+            speed: 7.6,
             walkPhase: 0,
             hitCd: 0.4,
           });
+          spawnParticles(match, mp.x, my + 1.0, mp.z, 4, 2, [1.0, 0.28, 0.12], 0.2, 8);
         }
       } else if (k.killerId === 'johndoe') {
+        addEvent(match, 'sfx', { sound: 'skill' });
         for (const s of match.survivors) {
-          if (s.alive && !s.escaped) s.revealTimer = Math.max(s.revealTimer, 5.5);
+          if (s.alive && !s.escaped) s.revealTimer = Math.max(s.revealTimer, 6.5);
         }
+        k.unstoppableTimer = Math.max(k.unstoppableTimer, 4.0);
         k.speedBoostTimer = Math.max(k.speedBoostTimer, 3.0);
-      } else if (k.killerId === '1x1x1x1') {
-        for (let r = 0; r < 3; r++) {
-          const ra = ang + (r - 1) * 1.4;
-          const rp = match.world.resolveCircleCollisions(k.x + Math.sin(ra) * 2.6, k.z + Math.cos(ra) * 2.6, 0.45, k.y);
+        spawnParticles(match, k.x, k.y + 1.4, k.z, 6, 2, [1.0, 0.22, 0.16], 0.22, 14);
+      } else if (isCorruptor) {
+        addEvent(match, 'sfx', { sound: 'skill' });
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped) s.revealTimer = Math.max(s.revealTimer, 6.0);
+        }
+        k.speedBoostTimer = Math.max(k.speedBoostTimer, 4.5);
+        for (let r = 0; r < 2; r++) {
+          const ra = ang + (r === 0 ? -0.7 : 0.7);
+          const rp = match.world.resolveCircleCollisions(k.x + Math.sin(ra) * 2.4, k.z + Math.cos(ra) * 2.4, 0.55, k.y);
+          if (match.killerMinions.length >= 4) match.killerMinions.shift();
+          const ry = match.world.getFloorY(rp.x, rp.z, k.y);
           match.killerMinions.push({
             kind: 'rotten',
             x: rp.x,
-            y: match.world.getFloorY(rp.x, rp.z, k.y),
+            y: ry,
             z: rp.z,
             rotY: ra,
-            life: 16,
-            dmg: 14,
-            speed: 6.4,
+            life: 16.0,
+            dmg: 15,
+            speed: 6.9,
             walkPhase: r,
             hitCd: 0.4,
           });
+          spawnParticles(match, rp.x, ry + 1.0, rp.z, 4, 2, [0.22, 1.0, 0.35], 0.2, 8);
         }
       } else if (k.killerId === 'noli') {
-        match.projectiles.push({
-          kind: 'nova',
-          x: k.x + Math.sin(ang) * 1.1,
-          y: k.y + 1.35,
-          z: k.z + Math.cos(ang) * 1.1,
-          vx: Math.sin(ang) * 16.5,
-          vy: 0,
-          vz: Math.cos(ang) * 16.5,
-          rotY: ang,
-          roll: 0,
-          color: [0.76, 0.30, 1.0],
-          life: 1.8,
-          dmg: 18,
-          hitRadius: 1.5,
-          halluc: 0.65,
-        });
+        addEvent(match, 'sfx', { sound: 'skill' });
+        let obsSpot: { x: number; z: number } | null = null;
+        let obsBestD = -1;
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped) {
+            const sd = Math.hypot(s.x - k.x, s.z - k.z);
+            if (sd > obsBestD) {
+              obsBestD = sd;
+              obsSpot = { x: s.x, z: s.z };
+            }
+          }
+        }
+        if (!obsSpot && match.world.generators.length > 0) {
+          const g = match.world.generators.find((gen) => !gen.done) || match.world.generators[0];
+          obsSpot = { x: g.x, z: g.z };
+        }
+        if (obsSpot) {
+          const obsAng = Math.atan2(k.x - obsSpot.x, k.z - obsSpot.z);
+          const tp = match.world.resolveCircleCollisions(
+            obsSpot.x + Math.sin(obsAng) * 7.5,
+            obsSpot.z + Math.cos(obsAng) * 7.5,
+            0.65,
+            0
+          );
+          k.x = tp.x;
+          k.z = tp.z;
+          k.y = match.world.getFloorY(tp.x, tp.z, 0);
+          k.rotY = Math.atan2(obsSpot.x - k.x, obsSpot.z - k.z);
+        }
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped) {
+            s.revealTimer = Math.max(s.revealTimer, 5.5);
+            s.hallucination = Math.min(1, s.hallucination + 0.55);
+          }
+        }
+        spawnParticles(match, k.x, k.y + 1.3, k.z, 7, 2.5, [0.78, 0.32, 1.0], 0.25, 16);
       } else if (k.killerId === 'guest666') {
-        k.bloodHuntTimer = 9.0;
+        addEvent(match, 'sfx', { sound: 'skill' });
+        k.bloodHuntTimer = 8.5;
         k.bloodMeter = Math.max(0, k.bloodMeter - 35);
-        k.speedBoostTimer = Math.max(k.speedBoostTimer, 9.0);
+        k.speedBoostTimer = Math.max(k.speedBoostTimer, 8.5);
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped) s.revealTimer = Math.max(s.revealTimer, 8.5);
+        }
+        spawnParticles(match, k.x, k.y + 1.4, k.z, 7, 2.5, [1.0, 0.12, 0.16], 0.26, 16);
       } else if (k.killerId === 'nosferatu') {
+        addEvent(match, 'sfx', { sound: 'slash' });
+        for (let ct = 0; ct < 3; ct++) {
+          const ctPos = match.world.resolveCircleCollisions(
+            k.x + Math.sin(ang) * (2.5 + ct * 2.6),
+            k.z + Math.cos(ang) * (2.5 + ct * 2.6),
+            0.35,
+            k.y
+          );
+          if (match.killerHazards.length >= 18) match.killerHazards.shift();
+          match.killerHazards.push({
+            kind: 'cataclysm',
+            x: ctPos.x,
+            y: match.world.getFloorY(ctPos.x, ctPos.z, k.y),
+            z: ctPos.z,
+            r: 2.2,
+            life: 10.0,
+            tickCd: 0,
+          });
+        }
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(ang) * 1.2,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(ang) * 1.2,
+          rotY: ang,
+          roll: 0.1,
+          color: [0.95, 0.16, 0.34],
+          scale: 1.3,
+        });
         match.projectiles.push({
           kind: 'bloodhook',
-          x: k.x + Math.sin(ang) * 1.2,
+          x: k.x + Math.sin(ang) * 0.9,
           y: k.y + 1.35,
-          z: k.z + Math.cos(ang) * 1.2,
-          vx: Math.sin(ang) * 24,
+          z: k.z + Math.cos(ang) * 0.9,
+          vx: Math.sin(ang) * 23.0,
           vy: 0,
-          vz: Math.cos(ang) * 24,
+          vz: Math.cos(ang) * 23.0,
           rotY: ang,
           roll: 0,
-          color: [0.95, 0.14, 0.32],
-          life: 1.1,
-          dmg: 15,
-          hitRadius: 1.15,
+          color: [0.95, 0.12, 0.28],
+          coreColor: [1.0, 0.85, 0.9],
+          life: 1.5,
+          dmg: 22,
+          hitRadius: 1.2,
+          slow: 2.0,
+          helpless: 3.5,
           pullToKiller: true,
         });
       }
@@ -1397,7 +1660,10 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
     }
     if (k.slowTimer > 0) k.slowTimer = Math.max(0, k.slowTimer - dt);
     if (k.lungeTimer > 0) k.lungeTimer = Math.max(0, k.lungeTimer - dt);
-    if (k.activeMoveFlash > 0) k.activeMoveFlash = Math.max(0, k.activeMoveFlash - dt);
+    if (k.activeMoveFlash > 0) {
+      k.activeMoveFlash = Math.max(0, k.activeMoveFlash - dt);
+      if (k.activeMoveFlash <= 0) k.activeMoveIdx = 0;
+    }
     if (k.attackCd > 0) k.attackCd = Math.max(0, k.attackCd - dt);
     if (k.rageTimer > 0) k.rageTimer = Math.max(0, k.rageTimer - dt);
     if (k.unstoppableTimer > 0) k.unstoppableTimer = Math.max(0, k.unstoppableTimer - dt);
@@ -1415,101 +1681,205 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       k.corruptSpikeTimer -= dt;
       if (k.corruptSpikeTimer <= 0) {
         k.corruptSpikeRemaining--;
-        k.corruptSpikeTimer = 0.085;
-        k.corruptSpikeX += Math.sin(k.corruptSpikeAng) * 2.2;
-        k.corruptSpikeZ += Math.cos(k.corruptSpikeAng) * 2.2;
-        const lim = w.activeLimit - 2;
-        if (Math.abs(k.corruptSpikeX) < lim && Math.abs(k.corruptSpikeZ) < lim) {
-          const sy = w.getFloorY(k.corruptSpikeX, k.corruptSpikeZ, 0);
-          if (match.killerHazards.length >= 22) match.killerHazards.shift();
-          match.killerHazards.push({
-            kind: 'spike',
-            x: k.corruptSpikeX,
-            y: sy,
-            z: k.corruptSpikeZ,
-            r: 1.55,
-            life: 7.5,
-            tickCd: 0,
-          });
-          for (const s of match.survivors) {
-            if (s.alive && !s.escaped && Math.hypot(s.x - k.corruptSpikeX, s.z - k.corruptSpikeZ) < 1.95) {
-              damageSurvivor(match, s, 14, true);
-              s.slowTimer = Math.max(s.slowTimer, 2.2);
-            }
+        k.corruptSpikeTimer = 0.095;
+        k.corruptSpikeAng += Math.max(-0.35, Math.min(0.35, angleDiff(k.corruptSpikeAng, k.rotY)));
+        const lim = w.activeLimit - 3;
+        const spX = Math.max(-lim, Math.min(lim, k.corruptSpikeX));
+        const spZ = Math.max(-lim, Math.min(lim, k.corruptSpikeZ));
+        const sy = w.getFloorY(spX, spZ, k.y);
+        if (match.killerHazards.length >= 22) match.killerHazards.shift();
+        match.killerHazards.push({
+          kind: 'spike',
+          x: spX,
+          y: sy,
+          z: spZ,
+          r: 1.5,
+          life: 9.0,
+          tickCd: 0,
+        });
+        addEvent(match, 'sfx', { sound: 'hit' });
+        spawnParticles(match, spX, sy + 1.2, spZ, 4, 2.5, [1.0, 0.22, 0.14], 0.22, 6);
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped && Math.hypot(s.x - spX, s.z - spZ) < 1.95) {
+            damageSurvivor(match, s, 16, true);
+            s.slowTimer = Math.max(s.slowTimer, 1.8);
           }
         }
+        k.corruptSpikeX += Math.sin(k.corruptSpikeAng) * 2.45;
+        k.corruptSpikeZ += Math.cos(k.corruptSpikeAng) * 2.45;
       }
     }
 
     if (k.voidRushActive) {
       k.voidRushElapsed += dt;
       const rushPos = w.resolveCircleCollisions(
-        k.x + Math.sin(k.rotY) * 17.5 * dt,
-        k.z + Math.cos(k.rotY) * 17.5 * dt,
+        k.x + Math.sin(k.rotY) * 16.5 * dt,
+        k.z + Math.cos(k.rotY) * 16.5 * dt,
         0.65,
         k.y
       );
       k.x = rushPos.x;
       k.z = rushPos.z;
       k.y = w.getFloorY(k.x, k.z, k.y);
-      k.walkPhase += 17.5 * dt * 1.4;
+      k.walkPhase += 16.5 * dt * 1.4;
       for (const s of match.survivors) {
         if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 2.25 && Math.abs(s.y - k.y) < 2.4) {
-          applyKillerMeleeEffects(match, s, s.hallucination > 0 ? 38 : 26);
-          k.voidRushActive = false;
+          applyKillerMeleeEffects(match, s, s.hallucination > 0 ? 38 : 28);
+          addEvent(match, 'sfx', { sound: 'slash' });
+          addEvent(match, 'slashArc', {
+            x: k.x + Math.sin(k.rotY) * 1.1,
+            y: k.y + 1.35,
+            z: k.z + Math.cos(k.rotY) * 1.1,
+            rotY: k.rotY,
+            roll: 0.45,
+            color: [0.78, 0.32, 1.0],
+            scale: 1.4,
+          });
+          finishVoidRush(match);
           break;
         }
       }
-      if (k.voidRushElapsed >= k.voidRushMax || (!k.voidRushHeld && k.voidRushElapsed > 0.35)) {
-        k.voidRushActive = false;
+      const maxWait = k.playerId === 'ai' ? k.voidRushAiDur : k.voidRushMax;
+      if (k.voidRushActive && (k.voidRushElapsed >= maxWait || (!k.voidRushHeld && k.voidRushElapsed > 0.25))) {
+        finishVoidRush(match);
       }
     } else if (k.pursuitCharging) {
       k.pursuitChargeElapsed += dt;
-      if (!k.pursuitChargeHeld || k.pursuitChargeElapsed >= 1.3) {
+      if (!k.pursuitChargeHeld || k.pursuitChargeElapsed >= 1.4) {
+        const clampedEl = Math.min(1.4, k.pursuitChargeElapsed);
         k.pursuitCharging = false;
-        k.lungeTimer = 0.45 + k.pursuitChargeElapsed * 0.25;
+        k.pursuitChargeHeld = false;
+        k.skill2Timer = k.def.skill2Cd;
+        k.lungeTimer = 0.45 + clampedEl * 0.28;
         k.lungeAng = k.rotY;
-        k.lungeDmg = Math.round(24 + k.pursuitChargeElapsed * 14);
+        k.lungeDmg = Math.round(24 + clampedEl * 14);
+        k.lungeKind = 'pursuit';
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x + Math.sin(k.rotY) * 1.4,
+          y: k.y + 1.38,
+          z: k.z + Math.cos(k.rotY) * 1.4,
+          rotY: k.rotY,
+          roll: 0.42,
+          color: [1.0, 0.12, 0.16],
+          scale: 1.55,
+        });
       }
     } else if (k.ascensionTimer > 0) {
       k.ascensionTimer = Math.max(0, k.ascensionTimer - dt);
       const diveStep = w.resolveCircleCollisions(
-        k.x + Math.sin(k.rotY) * 16.5 * dt,
-        k.z + Math.cos(k.rotY) * 16.5 * dt,
+        k.x + Math.sin(k.rotY) * 15.0 * dt,
+        k.z + Math.cos(k.rotY) * 15.0 * dt,
         0.65,
         k.y
       );
       k.x = diveStep.x;
       k.z = diveStep.z;
       const fy = w.getFloorY(k.x, k.z, 0);
-      k.y = k.ascensionTimer > 0.25 ? fy + 4.2 : fy;
+      k.y = k.ascensionTimer > 0.2 ? fy + 2.2 : fy;
       if (k.ascensionTimer <= 0.02) {
         k.ascensionTimer = 0;
         k.y = fy;
+        addEvent(match, 'sfx', { sound: 'slash' });
+        addEvent(match, 'slashArc', {
+          x: k.x,
+          y: k.y + 1.0,
+          z: k.z,
+          rotY: k.rotY,
+          roll: 0.2,
+          color: [1.0, 0.16, 0.34],
+          scale: 1.7,
+        });
         spawnParticles(match, k.x, k.y + 0.6, k.z, 7, 3.5, [0.95, 0.12, 0.32], 0.24, 14);
         for (const s of match.survivors) {
-          if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 3.8) {
-            applyKillerMeleeEffects(match, s, 28);
+          if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 3.6 && Math.abs(s.y - k.y) < 3.2) {
+            damageSurvivor(match, s, 28, true);
+            s.bleedTimer = Math.max(s.bleedTimer, 4.0);
           }
         }
+        if (match.killerHazards.length >= 18) match.killerHazards.shift();
+        match.killerHazards.push({
+          kind: 'cataclysm',
+          x: k.x,
+          y: k.y,
+          z: k.z,
+          r: 2.5,
+          life: 9.0,
+          tickCd: 0,
+        });
       }
     } else if (k.lungeTimer > 0) {
+      const lSpd = k.killerId === 'rascal' ? 15.4 : k.killerId === 'guest666' || k.killerId === 'nosferatu' || k.killerId === 'noli' ? 15.0 : 14.4;
+      const prevX = k.x;
+      const prevZ = k.z;
       const lp = w.resolveCircleCollisions(
-        k.x + Math.sin(k.lungeAng) * 16.2 * dt,
-        k.z + Math.cos(k.lungeAng) * 16.2 * dt,
+        k.x + Math.sin(k.lungeAng) * lSpd * dt,
+        k.z + Math.cos(k.lungeAng) * lSpd * dt,
         0.65,
         k.y
       );
       k.x = lp.x;
       k.z = lp.z;
       k.y = w.getFloorY(k.x, k.z, k.y);
-      k.walkPhase += 16.2 * dt * 1.3;
-      for (const s of match.survivors) {
-        if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 2.25 && Math.abs(s.y - k.y) < 2.35) {
-          applyKillerMeleeEffects(match, s, k.lungeDmg || k.def.dmg);
+      k.rotY = k.lungeAng;
+      k.walkPhase += lSpd * dt * 1.3;
+
+      for (const bw of w.builderWalls) {
+        const bwx = Math.max(bw.x0, Math.min(k.x, bw.x1));
+        const bwz = Math.max(bw.z0, Math.min(k.z, bw.z1));
+        if (Math.hypot(k.x - bwx, k.z - bwz) < 1.35) {
+          damageBuilderWall(match, bw.id, 1);
           k.lungeTimer = 0;
           break;
         }
+      }
+      if (k.lungeTimer > 0) {
+        for (const bt of w.builderTurrets) {
+          if (Math.hypot(k.x - bt.x, k.z - bt.z) < 1.5) {
+            damageBuilderTurret(match, bt.id, 1);
+            k.lungeTimer = 0;
+            break;
+          }
+        }
+      }
+      if (k.lungeTimer > 0 && k.lungeKind === 'walkspeed' && Math.hypot(k.x - prevX, k.z - prevZ) < lSpd * dt * 0.22) {
+        k.lungeTimer = 0;
+        k.lungeKind = '';
+        applyKillerStun(match, 1.0, true);
+        addEvent(match, 'sfx', { sound: 'hit' });
+      }
+      if (k.lungeTimer > 0) {
+        for (const s of match.survivors) {
+          if (s.alive && !s.escaped && Math.hypot(s.x - k.x, s.z - k.z) < 2.25 && Math.abs(s.y - k.y) < 2.35) {
+            k.animState = 'MELEE_SLASH';
+            k.animTimer = 0.36;
+            k.attackCd = 1.25;
+            addEvent(match, 'sfx', { sound: 'slash' });
+            addEvent(match, 'slashArc', {
+              x: k.x + Math.sin(k.lungeAng) * 1.0,
+              y: k.y + 1.35,
+              z: k.z + Math.cos(k.lungeAng) * 1.0,
+              rotY: k.lungeAng,
+              roll: 0.45,
+              color: k.def.visor,
+              scale: 1.2,
+            });
+            damageSurvivor(match, s, k.lungeDmg || k.def.dmg, true);
+            if (k.lungeKind === 'behead') s.helplessTimer = Math.max(s.helplessTimer, 5.0);
+            else if (k.lungeKind === 'walkspeed') s.burnTimer = Math.max(s.burnTimer, 4.5);
+            else if (k.lungeKind === 'gashing') s.bleedTimer = Math.max(s.bleedTimer, 5.0);
+            else if (k.lungeKind === 'pursuit') s.bleedTimer = Math.max(s.bleedTimer, 3.5);
+            k.lungeTimer = 0;
+            k.lungeKind = '';
+            break;
+          }
+        }
+      }
+      if (k.lungeTimer <= 0 && k.lungeKind === 'behead') {
+        k.slowTimer = Math.max(k.slowTimer, 1.25);
+        k.lungeKind = '';
+      } else if (k.lungeTimer <= 0) {
+        k.lungeKind = '';
       }
     } else if (k.playerId === 'ai' && k.stunTimer <= 0) {
       let nearest: SurvivorEntity | null = null;
@@ -1559,7 +1929,9 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       if (k.sprinting) k.stamina = Math.max(0, k.stamina - 15 * dt);
       else k.stamina = Math.min(100, k.stamina + 20 * dt);
       let spd = k.sprinting ? k.def.sprintSpeed : k.def.walkSpeed;
-      if (k.rageTimer > 0 || k.speedBoostTimer > 0) spd *= 1.15;
+      if (k.rageTimer > 0) spd *= 1.12;
+      if (k.speedBoostTimer > 0) spd *= 1.16;
+      if (k.bloodHuntTimer > 0) spd *= 1.14;
       if (k.slowTimer > 0) spd *= 0.65;
 
       const prevX = k.x;
@@ -1651,18 +2023,46 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       const hz = match.killerHazards[hi];
       hz.life -= dt;
       if (hz.tickCd > 0) hz.tickCd -= dt;
-      if (hz.kind === 'bloodorb' && Math.hypot(k.x - hz.x, k.z - hz.z) < hz.r + 0.6) {
-        k.bloodMeter = Math.min(100, k.bloodMeter + 24);
+      if (hz.kind === 'bloodorb' && (k.killerId === 'guest666' || Math.hypot(k.x - hz.x, k.z - hz.z) < 0) && Math.hypot(k.x - hz.x, k.z - hz.z) < hz.r + 0.7) {
+        k.bloodMeter = Math.min(100, k.bloodMeter + 22);
+        k.skillTimer = Math.max(0, k.skillTimer - 1.4);
+        k.skill2Timer = Math.max(0, k.skill2Timer - 1.4);
+        k.skill3Timer = Math.max(0, k.skill3Timer - 1.4);
+        addEvent(match, 'sfx', { sound: 'genDone' });
         match.killerHazards.splice(hi, 1);
         continue;
       }
-      if ((hz.kind === 'footprint' || hz.kind === 'cataclysm') && hz.tickCd <= 0) {
+      if ((hz.kind === 'spike' || hz.kind === 'footprint' || hz.kind === 'cataclysm')) {
         for (const s of match.survivors) {
-          if (s.alive && !s.escaped && Math.hypot(s.x - hz.x, s.z - hz.z) < hz.r) {
-            hz.tickCd = 0.9;
-            s.slowTimer = Math.max(s.slowTimer, 1.5);
-            s.revealTimer = Math.max(s.revealTimer, 3.5);
-            damageSurvivor(match, s, 6, true);
+          if (!s.alive || s.escaped) continue;
+          if (Math.hypot(s.x - hz.x, s.z - hz.z) < hz.r && Math.abs(s.y - hz.y) < 2.2) {
+            if (hz.kind === 'spike') {
+              const pushAng = Math.atan2(s.x - hz.x, s.z - hz.z);
+              const pushed = w.resolveCircleCollisions(
+                hz.x + Math.sin(pushAng) * (hz.r + 0.25),
+                hz.z + Math.cos(pushAng) * (hz.r + 0.25),
+                0.55,
+                s.y
+              );
+              s.x = pushed.x;
+              s.z = pushed.z;
+              s.slowTimer = Math.max(s.slowTimer, 1.2);
+              if (hz.tickCd <= 0) {
+                hz.tickCd = 0.85;
+                damageSurvivor(match, s, 12, true);
+              }
+            } else if (hz.kind === 'footprint') {
+              s.slowTimer = Math.max(s.slowTimer, 2.8);
+              s.revealTimer = Math.max(s.revealTimer, 4.5);
+              k.speedBoostTimer = Math.max(k.speedBoostTimer, 3.0);
+              if (hz.tickCd <= 0) {
+                hz.tickCd = 1.6;
+                damageSurvivor(match, s, 10, true);
+              }
+            } else if (hz.kind === 'cataclysm') {
+              s.slowTimer = Math.max(s.slowTimer, 1.5);
+              s.bleedTimer = Math.max(s.bleedTimer, 2.5);
+            }
           }
         }
       }
@@ -1697,8 +2097,15 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         mn.y = w.getFloorY(mn.x, mn.z, mn.y);
         mn.rotY = ma;
         mn.walkPhase += mn.speed * dt * 1.4;
-        if (bestD < 1.45 && mn.hitCd <= 0) {
-          mn.hitCd = 1.1;
+        if (bestD < 1.75 && mn.hitCd <= 0) {
+          mn.hitCd = 1.5;
+          addEvent(match, 'sfx', { sound: 'slash' });
+          target.revealTimer = Math.max(target.revealTimer, 4.0);
+          if (mn.kind === 'pizzaClone') target.burnTimer = Math.max(target.burnTimer, 3.5);
+          else {
+            target.bleedTimer = Math.max(target.bleedTimer, 3.5);
+            target.slowTimer = Math.max(target.slowTimer, 1.2);
+          }
           damageSurvivor(match, target, mn.dmg, true);
           if (mn.kind === 'pizzaClone') mn.life = 0;
         }
@@ -1721,11 +2128,11 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       const pj = match.projectiles[pri];
       if (pj.homing) {
         let bestS: SurvivorEntity | null = null;
-        let bestSD = 1e9;
+        let bestSD = 26;
         for (const s of match.survivors) {
           if (s.alive && !s.escaped && s.invisTimer <= 0) {
             const d = Math.hypot(s.x - pj.x, s.z - pj.z);
-            if (d < 22 && d < bestSD) {
+            if (d < bestSD) {
               bestSD = d;
               bestS = s;
             }
@@ -1733,8 +2140,8 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         }
         if (bestS) {
           const aim = Math.atan2(bestS.x - pj.x, bestS.z - pj.z);
-          pj.rotY += angleDiff(pj.rotY, aim) * Math.min(1, dt * 3.8);
-          const sp = Math.hypot(pj.vx, pj.vz) || 16.5;
+          pj.rotY += Math.max(-2.6 * dt, Math.min(2.6 * dt, angleDiff(pj.rotY, aim)));
+          const sp = Math.hypot(pj.vx, pj.vz) || 15.8;
           pj.vx = Math.sin(pj.rotY) * sp;
           pj.vz = Math.cos(pj.rotY) * sp;
         }
@@ -1746,13 +2153,22 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
 
       let hitWall = false;
       for (const bw of w.builderWalls) {
-        if (pj.x >= bw.x0 && pj.x <= bw.x1 && pj.z >= bw.z0 && pj.z <= bw.z1) {
+        if (pj.x >= bw.x0 - 0.3 && pj.x <= bw.x1 + 0.3 && pj.z >= bw.z0 - 0.3 && pj.z <= bw.z1 + 0.3) {
           hitWall = true;
           damageBuilderWall(match, bw.id, 1);
           break;
         }
       }
-      if (!hitWall && pj.kind !== 'slashLine') {
+      if (!hitWall) {
+        for (const bt of w.builderTurrets) {
+          if (Math.hypot(pj.x - bt.x, pj.z - bt.z) < 0.95) {
+            hitWall = true;
+            damageBuilderTurret(match, bt.id, 1);
+            break;
+          }
+        }
+      }
+      if (!hitWall && !pj.passWalls && pj.kind !== 'slashLine') {
         for (const c of w.colliders) {
           if (c.h > 1.3 && pj.y < c.h + 0.25 && pj.x >= c.x0 && pj.x <= c.x1 && pj.z >= c.z0 && pj.z <= c.z1) {
             hitWall = true;
@@ -1761,28 +2177,77 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         }
       }
 
+      let hitTarget = false;
       if (!hitWall) {
         for (const s of match.survivors) {
           if (!s.alive || s.escaped) continue;
-          if (Math.hypot(s.x - pj.x, s.z - pj.z) < pj.hitRadius && Math.abs(s.y + 1.1 - pj.y) < 1.6) {
+          if (Math.hypot(s.x - pj.x, s.z - pj.z) < pj.hitRadius && Math.abs(s.y + 1.0 - pj.y) < 1.65) {
             damageSurvivor(match, s, pj.dmg, true);
             if (pj.burn) s.burnTimer = Math.max(s.burnTimer, pj.burn);
             if (pj.bleed) s.bleedTimer = Math.max(s.bleedTimer, pj.bleed);
             if (pj.slow) s.slowTimer = Math.max(s.slowTimer, pj.slow);
+            if (pj.helpless) s.helplessTimer = Math.max(s.helplessTimer, pj.helpless);
+            if (pj.reveal) s.revealTimer = Math.max(s.revealTimer, pj.reveal);
             if (pj.halluc) s.hallucination = Math.min(1, s.hallucination + pj.halluc);
             if (pj.stunPlayer) s.entangleStunTimer = Math.max(s.entangleStunTimer, pj.stunPlayer);
-            if (pj.pullToKiller) {
-              const pDir = Math.atan2(k.x - s.x, k.z - s.z);
-              const pulled = w.resolveCircleCollisions(s.x + Math.sin(pDir) * 5.0, s.z + Math.cos(pDir) * 5.0, 0.55, s.y);
-              s.x = pulled.x;
-              s.z = pulled.z;
+            if (pj.entangle) {
+              s.entangleStunTimer = Math.max(s.entangleStunTimer, 1.0 + Math.random() * 2.0);
+              s.chargeTimer = 0;
+              s.dashTimer = 0;
+              s.sk8Timer = 0;
             }
+            if (pj.pullToKiller) {
+              const pDistK = Math.hypot(k.x - s.x, k.z - s.z);
+              if (pDistK > 2.2) {
+                const pStep = Math.min(8.5, pDistK - 1.8);
+                const pDir = Math.atan2(k.x - s.x, k.z - s.z);
+                const pulled = w.resolveCircleCollisions(s.x + Math.sin(pDir) * pStep, s.z + Math.cos(pDir) * pStep, 0.55, s.y);
+                s.x = pulled.x;
+                s.z = pulled.z;
+              }
+            }
+            if (pj.homing && k.killerId === 'nosferatu') {
+              k.speedBoostTimer = Math.max(k.speedBoostTimer, 2.5);
+            }
+            hitTarget = true;
             pj.life = 0;
             break;
           }
         }
       }
-      if (hitWall || pj.life <= 0) match.projectiles.splice(pri, 1);
+      if (!hitWall && !hitTarget) {
+        for (let cli = match.clones.length - 1; cli >= 0; cli--) {
+          const cl = match.clones[cli];
+          if (Math.hypot(pj.x - cl.x, pj.z - cl.z) < pj.hitRadius && pj.y <= cl.y + 2.1) {
+            spawnParticles(match, cl.x, cl.y + 1.2, cl.z, 4, 2, [0.35, 0.9, 1.0], 0.18, 8);
+            match.clones.splice(cli, 1);
+            hitTarget = true;
+            pj.life = 0;
+            break;
+          }
+        }
+      }
+      if (hitWall || hitTarget || pj.life <= 0) {
+        if (pj.kind === 'nova' && pj.pullRadius) {
+          addEvent(match, 'sfx', { sound: 'slash' });
+          spawnParticles(match, pj.x, pj.y, pj.z, 7, 3, [0.78, 0.32, 1.0], 0.24, 14);
+          for (const s of match.survivors) {
+            if (!s.alive || s.escaped) continue;
+            const nvDist = Math.hypot(s.x - pj.x, s.z - pj.z);
+            if (nvDist < pj.pullRadius) {
+              const nvAng = Math.atan2(pj.x - s.x, pj.z - s.z);
+              const nvPull = Math.min(3.5, Math.max(0.5, nvDist - 0.8));
+              const nvPos = w.resolveCircleCollisions(s.x + Math.sin(nvAng) * nvPull, s.z + Math.cos(nvAng) * nvPull, 0.55, s.y);
+              s.x = nvPos.x;
+              s.z = nvPos.z;
+              s.slowTimer = Math.max(s.slowTimer, 2.0);
+              s.hallucination = Math.min(1, s.hallucination + 0.45);
+              if (!hitTarget) damageSurvivor(match, s, 14, true);
+            }
+          }
+        }
+        match.projectiles.splice(pri, 1);
+      }
     }
 
     for (let sbi = match.survivorBolts.length - 1; sbi >= 0; sbi--) {
@@ -2119,6 +2584,9 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         sprinting: m.killer.sprinting,
         stunTimer: Number(m.killer.stunTimer.toFixed(2)),
         stunImmunityTimer: Number(m.killer.stunImmunityTimer.toFixed(2)),
+        slowTimer: Number(m.killer.slowTimer.toFixed(2)),
+        unstoppableTimer: Number(m.killer.unstoppableTimer.toFixed(2)),
+        speedBoostTimer: Number(m.killer.speedBoostTimer.toFixed(2)),
         rageTimer: Number(m.killer.rageTimer.toFixed(2)),
         bloodMeter: Math.round(m.killer.bloodMeter),
         bloodHuntTimer: Number(m.killer.bloodHuntTimer.toFixed(2)),
@@ -2127,6 +2595,8 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         ascensionTimer: Number(m.killer.ascensionTimer.toFixed(2)),
         pursuitCharging: m.killer.pursuitCharging,
         pursuitChargeElapsed: Number(m.killer.pursuitChargeElapsed.toFixed(2)),
+        activeMoveIdx: m.killer.activeMoveIdx,
+        activeMoveFlash: Number(m.killer.activeMoveFlash.toFixed(2)),
         animState: m.killer.animState,
         animTimer: Number(m.killer.animTimer.toFixed(2)),
         skillTimer: Number(m.killer.skillTimer.toFixed(1)),
@@ -2157,6 +2627,7 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
         invisTimer: Number(s.invisTimer.toFixed(2)),
         stealthTimer: Number(s.stealthTimer.toFixed(2)),
         sk8Timer: Number(s.sk8Timer.toFixed(2)),
+        slowTimer: Number(s.slowTimer.toFixed(2)),
         entangleStunTimer: Number(s.entangleStunTimer.toFixed(2)),
         bleedTimer: Number(s.bleedTimer.toFixed(2)),
         burnTimer: Number(s.burnTimer.toFixed(2)),
@@ -2449,6 +2920,9 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
             if (Number.isFinite(Number(msg.walkPhase))) k.walkPhase = Number(msg.walkPhase);
             k.sprinting = Boolean(msg.sprinting);
             if (Number.isFinite(Number(msg.stamina))) k.stamina = Math.max(0, Math.min(100, Number(msg.stamina)));
+            if (typeof msg.flashlight === 'boolean') k.flashlight = msg.flashlight;
+          } else if (k.stunTimer <= 0 && (k.voidRushActive || k.pursuitCharging || k.ascensionTimer > 0)) {
+            if (Number.isFinite(Number(msg.rotY))) k.rotY = Number(msg.rotY);
             if (typeof msg.flashlight === 'boolean') k.flashlight = msg.flashlight;
           }
         } else {
