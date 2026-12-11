@@ -1081,13 +1081,6 @@ ${standaloneBlock}
   var chaseFadeTimer = 0;
   var clock = 0;
 
-  var staticMesh = null;
-  var colliders = [];
-  var platforms = [];
-  var ramps = [];
-  var streetLamps = [];
-  var builderWalls = [];
-  var builderTurrets = [];
   var smokeClouds = [];
   var traps = [];
   var pizzas = [];
@@ -1214,25 +1207,6 @@ ${standaloneBlock}
     var hl = Math.hypot(hitNx, hitNz);
     if (hl > 0.0001) { hitNx /= hl; hitNz /= hl; }
     return { x: nx, z: nz, hitWall: hitWall, hitNx: hitNx, hitNz: hitNz };
-  }
-
-  function loadMap(mapId) {
-    if (staticMesh && staticMesh.buf) { try { gl.deleteBuffer(staticMesh.buf); } catch (e) {} }
-    activeMapId = mapId;
-    activeMapDef = MAP_DEFS[mapId] || MAP_DEFS.camp;
-    activeLimit = activeMapDef.limit || 80;
-    colliders = []; platforms = []; ramps = []; streetLamps = [];
-    builderWalls = []; builderTurrets = []; smokeClouds = [];
-    var mBuilt = buildForsakenMap(mapId);
-    staticMesh = mBuilt.staticMesh;
-    activeLimit = mBuilt.activeLimit;
-    var gSpots = activeMapDef.genSpots || [[-30, -14], [30, 16], [-34, 36], [34, -34], [0, -40], [18, 42]];
-    generators = [];
-    for (var gi = 0; gi < gSpots.length; gi++) {
-      generators.push({ x: gSpots[gi][0], z: gSpots[gi][1], progress: 0, done: false });
-    }
-    var glim = activeLimit - 1;
-    exitGates = [{ x: 0, z: -glim }, { x: 0, z: glim }];
   }
 
   function syncHudAbilities() {
