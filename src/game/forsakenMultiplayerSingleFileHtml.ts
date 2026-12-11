@@ -2,6 +2,7 @@ import { getForsakenSharedBlocks } from './forsaken3dSingleFileHtml.ts';
 
 export interface ForsakenMultiplayerOptions {
   defaultServerUrl?: string;
+  preferP2P?: boolean;
 }
 
 const DEFAULT_PUBLISHED_WS_URL =
@@ -12,6 +13,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
 ): string {
   const { renderInitJs, mapsJs, rosterJs, drawJs } = getForsakenSharedBlocks();
   const defaultWs = (options?.defaultServerUrl || DEFAULT_PUBLISHED_WS_URL).trim();
+  const preferP2PFlag = Boolean(options?.preferP2P);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -819,6 +821,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
   "use strict";
 
   var DEFAULT_FALLBACK_WS = ${JSON.stringify(defaultWs)};
+  var PREFER_P2P = ${preferP2PFlag ? 'true' : 'false'};
   var canvas = document.getElementById("glcanvas");
   var gl = canvas.getContext("webgl", { antialias: true, powerPreference: "high-performance" }) ||
            canvas.getContext("experimental-webgl");
@@ -878,6 +881,32 @@ export function buildForsakenMultiplayerSingleFileHtml(
       }
     } catch (e) {}
     return "";
+  }
+
+  function detectStaticHost() {
+    try {
+      var h = window.location && window.location.hostname ? window.location.hostname : "";
+      if (h === "github.io" || h.slice(-10) === ".github.io") return true;
+    } catch (e) {}
+    try {
+      if (window.parent && window.parent !== window && window.parent.location) {
+        var ph = window.parent.location.hostname || "";
+        if (ph === "github.io" || ph.slice(-10) === ".github.io") return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function hasCustomServerOverride() {
+    try {
+      var sp = new URLSearchParams(window.location.search);
+      if (sp.get("ws") || sp.get("server")) return true;
+    } catch (e) {}
+    return Boolean(safeGet("forsaken_mp_server_url"));
+  }
+
+  function shouldUseP2PByDefault() {
+    return (PREFER_P2P || detectStaticHost()) && !hasCustomServerOverride();
   }
 
   function detectInitialWsUrl() {
@@ -1142,14 +1171,18 @@ export function buildForsakenMultiplayerSingleFileHtml(
     window.parent.postMessage(payload, "*");
   }
 
+  var p2pPingTimer = null;
+  var p2pPingTries = 0;
+
   window.addEventListener("message", function(ev) {
     var d = ev && ev.data;
     if (!d || d.channel !== "forsaken_p2p_event" || !d.msg) return;
     if (d.msg.type === "p2p_bridge_ready") {
       hasP2PBridge = true;
+      if (p2pPingTimer) { clearInterval(p2pPingTimer); p2pPingTimer = null; }
       var p2pBtn = document.getElementById("btn-use-p2p");
       if (p2pBtn) p2pBtn.style.display = "inline-block";
-      if (transportMode === "offline") {
+      if (transportMode === "offline" || (shouldUseP2PByDefault() && transportMode === "connecting")) {
         activateP2PTransport();
       }
       return;
@@ -1160,6 +1193,15 @@ export function buildForsakenMultiplayerSingleFileHtml(
   });
   if (window.parent && window.parent !== window) {
     postToP2P("ping");
+    p2pPingTimer = setInterval(function() {
+      p2pPingTries++;
+      if (hasP2PBridge || p2pPingTries >= 16) {
+        clearInterval(p2pPingTimer);
+        p2pPingTimer = null;
+        return;
+      }
+      postToP2P("ping");
+    }, 120);
   }
 
   var pingMs = 0;
@@ -1183,7 +1225,9 @@ export function buildForsakenMultiplayerSingleFileHtml(
     else { el.style.display = "block"; el.textContent = msg; }
   }
 
+  var entryTimeoutTimer = null;
   function resetEntryButtons() {
+    if (entryTimeoutTimer) { clearTimeout(entryTimeoutTimer); entryTimeoutTimer = null; }
     var cb = document.getElementById("btn-create-room");
     var jb = document.getElementById("btn-join-room");
     if (cb) { cb.disabled = false; cb.textContent = "CREATE ROOM"; }
@@ -1458,6 +1502,11 @@ export function buildForsakenMultiplayerSingleFileHtml(
   function sendWs(obj) {
     if (!obj) return;
     if (transportMode === "p2p") {
+      sendP2PMsg(obj);
+      return;
+    }
+    if (hasP2PBridge && (shouldUseP2PByDefault() || transportMode === "offline")) {
+      activateP2PTransport();
       sendP2PMsg(obj);
       return;
     }
@@ -2661,6 +2710,15 @@ export function buildForsakenMultiplayerSingleFileHtml(
     document.getElementById("server-url-box").style.display = "none";
   });
 
+  function armEntryTimeout() {
+    if (entryTimeoutTimer) clearTimeout(entryTimeoutTimer);
+    entryTimeoutTimer = setTimeout(function() {
+      entryTimeoutTimer = null;
+      resetEntryButtons();
+      setError("No response from server/P2P bridge. Click SERVER URL -> USE P2P or retry.");
+    }, 10500);
+  }
+
   function submitCreateRoom() {
     SFX.unlock();
     setError("");
@@ -2669,6 +2727,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
     var cb = document.getElementById("btn-create-room");
     cb.disabled = true;
     cb.textContent = "CREATING...";
+    armEntryTimeout();
     sendWs({ type: "create_room", nickname: nick, survivorRole: role, killerRole: pickedKiller });
   }
 
@@ -2684,6 +2743,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
     var jb = document.getElementById("btn-join-room");
     jb.disabled = true;
     jb.textContent = "JOINING...";
+    armEntryTimeout();
     sendWs({ type: "join_room", code: code, nickname: nick, token: myToken, survivorRole: role, killerRole: pickedKiller });
   }
 
@@ -2799,7 +2859,25 @@ export function buildForsakenMultiplayerSingleFileHtml(
   tab2.addEventListener("pointercancel", releaseHold);
   document.getElementById("t-ability3").addEventListener("pointerdown", function(e) { e.preventDefault(); triggerAction("skill3"); });
 
-  connectWs(wsUrl);
+  if (shouldUseP2PByDefault()) {
+    if (hasP2PBridge) {
+      activateP2PTransport();
+    } else {
+      var stStart = document.getElementById("conn-status");
+      if (stStart) {
+        stStart.className = "conn-line";
+        stStart.textContent = "CONNECTING P2P...";
+      }
+      setTimeout(function() {
+        if (transportMode === "connecting") {
+          if (hasP2PBridge) activateP2PTransport();
+          else connectWs(wsUrl);
+        }
+      }, 650);
+    }
+  } else {
+    connectWs(wsUrl);
+  }
   requestAnimationFrame(loop);
 })();
 </script>

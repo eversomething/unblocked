@@ -78,12 +78,25 @@ export function attachP2PBridge(getIframeWindow: () => Window | null | undefined
     const code = randomCode4();
     const peer = new Peer(`${PEER_PREFIX}${code}`, {
       debug: 0,
+      secure: window.location.protocol === 'https:',
       config: ICE_CONFIG,
     });
     activePeer = peer;
 
+    let opened = false;
+    const hostTimeout = window.setTimeout(() => {
+      if (myGen !== sessionGen || opened) return;
+      cleanup();
+      postToIframe({
+        type: 'error',
+        message: 'P2P signaling timed out (0.peerjs.com unreachable or blocked). Check your connection and try again.',
+      });
+    }, 8000);
+
     peer.on('open', () => {
       if (myGen !== sessionGen) return;
+      opened = true;
+      window.clearTimeout(hostTimeout);
       const core = createMultiplayerCore({
         sendToClient: (clientId, rawJson) => {
           if (myGen !== sessionGen) return;
@@ -138,11 +151,22 @@ export function attachP2PBridge(getIframeWindow: () => Window | null | undefined
         conn.on('error', dropRemote);
       });
 
+      peer.on('disconnected', () => {
+        if (myGen === sessionGen && !peer.destroyed) {
+          try {
+            peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      });
+
       core.handleMessage('host_local', { ...initialMsg, forceCode: code });
     });
 
     peer.on('error', (err) => {
       if (myGen !== sessionGen) return;
+      window.clearTimeout(hostTimeout);
       const errType = (err as { type?: string })?.type || '';
       if (errType === 'unavailable-id' && attempt < 5 && !hostCore) {
         try {
@@ -174,6 +198,7 @@ export function attachP2PBridge(getIframeWindow: () => Window | null | undefined
 
     const peer = new Peer({
       debug: 0,
+      secure: window.location.protocol === 'https:',
       config: ICE_CONFIG,
     });
     activePeer = peer;

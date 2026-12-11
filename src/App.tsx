@@ -101,6 +101,15 @@ export default function App() {
     }
   }, []);
 
+  const isStaticHost = useMemo(() => {
+    try {
+      const host = window.location?.hostname || '';
+      return host.endsWith('.github.io') || host === 'github.io';
+    } catch {
+      return false;
+    }
+  }, []);
+
   const previewOrigin = useMemo(() => {
     try {
       const host = window.location?.hostname || '';
@@ -156,8 +165,12 @@ export default function App() {
     [serverOrigin]
   );
   const previewMultiplayerHtml = useMemo(
-    () => buildForsakenMultiplayerSingleFileHtml({ defaultServerUrl: toWsUrl(previewOrigin) }),
-    [previewOrigin]
+    () =>
+      buildForsakenMultiplayerSingleFileHtml({
+        defaultServerUrl: toWsUrl(previewOrigin),
+        preferP2P: isStaticHost,
+      }),
+    [previewOrigin, isStaticHost]
   );
   const obbyHtml = useMemo(() => buildSkywardObbySingleFileHtml(), []);
 
@@ -189,11 +202,19 @@ export default function App() {
   const lineCount = useMemo(() => singleFileHtml.split('\n').length, [singleFileHtml]);
   const sizeKb = useMemo(() => (new Blob([singleFileHtml]).size / 1024).toFixed(1), [singleFileHtml]);
 
+  const notifyP2PReady = () => {
+    mpIframeRef.current?.contentWindow?.postMessage(
+      { channel: 'forsaken_p2p_event', msg: { type: 'p2p_bridge_ready' } },
+      '*'
+    );
+  };
+
   if (isEmbedMode) {
     return (
       <div className="w-screen h-screen bg-[#050507] overflow-hidden">
         <iframe
           ref={mpIframeRef}
+          onLoad={notifyP2PReady}
           title="Forsaken Multiplayer 3D"
           srcDoc={previewMultiplayerHtml}
           className="w-full h-full border-0 bg-[#050507]"
@@ -354,6 +375,7 @@ export default function App() {
             <div className="flex-1 min-h-0 flex items-center justify-center bg-[#070B14] rounded-xl border border-slate-800/90 overflow-hidden shadow-2xl">
               <iframe
                 ref={activeGame === 'multiplayer' ? mpIframeRef : undefined}
+                onLoad={activeGame === 'multiplayer' ? notifyP2PReady : undefined}
                 key={`${activeGame}-${resetKey}`}
                 title={`${meta.title} Single-File HTML5 Game`}
                 srcDoc={previewFrameHtml}
