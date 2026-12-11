@@ -1,8 +1,11 @@
 import { getForsakenSharedBlocks } from './forsaken3dSingleFileHtml.ts';
+import { buildStandaloneBridgeScript } from './standaloneBridgeScript.ts';
 
 export interface ForsakenMultiplayerOptions {
   defaultServerUrl?: string;
   preferP2P?: boolean;
+  defaultServerMode?: 'firebase' | 'p2p' | 'custom';
+  includeStandaloneHost?: boolean;
 }
 
 const DEFAULT_PUBLISHED_WS_URL =
@@ -12,8 +15,16 @@ export function buildForsakenMultiplayerSingleFileHtml(
   options?: ForsakenMultiplayerOptions
 ): string {
   const { renderInitJs, mapsJs, rosterJs, drawJs } = getForsakenSharedBlocks();
-  const defaultWs = (options?.defaultServerUrl || DEFAULT_PUBLISHED_WS_URL).trim();
+  const defaultWs = (
+    options?.defaultServerUrl !== undefined
+      ? options.defaultServerUrl
+      : DEFAULT_PUBLISHED_WS_URL
+  ).trim();
   const preferP2PFlag = Boolean(options?.preferP2P);
+  const defaultMode = options?.defaultServerMode || '';
+  const standaloneBlock = options?.includeStandaloneHost
+    ? buildStandaloneBridgeScript(mapsJs, rosterJs)
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -523,6 +534,95 @@ export function buildForsakenMultiplayerSingleFileHtml(
     color: #fecaca;
     display: none;
   }
+  .server-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: #0b0b10;
+    border: 1px solid #23232d;
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .server-seg {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: #14141b;
+    border: 1px solid #2a2a36;
+    border-radius: 6px;
+    padding: 3px;
+    flex-wrap: wrap;
+  }
+  .seg-btn {
+    background: transparent;
+    color: #a1a1aa;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: #fafafa; }
+  .seg-btn.active {
+    background: #272732;
+    color: #facc15;
+    border-color: rgba(250, 204, 21, 0.45);
+  }
+  .vis-btn {
+    background: #14141b;
+    color: #4ade80;
+    border: 1px solid #2e4234;
+    border-radius: 6px;
+    padding: 7px 11px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .vis-btn.private { color: #fbbf24; border-color: #4a3d20; }
+  .room-list-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 145px;
+    overflow-y: auto;
+  }
+  .room-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #14141b;
+    border: 1px solid #272732;
+    border-radius: 6px;
+    padding: 7px 10px;
+    flex-wrap: wrap;
+  }
+  .room-row-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .room-row-code {
+    font-family: ui-monospace, monospace;
+    font-weight: 900;
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: #facc15;
+  }
+  .room-row-meta {
+    font-size: 11px;
+    color: #a1a1aa;
+    font-variant-numeric: tabular-nums;
+  }
   .controls-note {
     font-size: 11px;
     color: #a1a1aa;
@@ -675,21 +775,31 @@ export function buildForsakenMultiplayerSingleFileHtml(
       <div class="mp-header">
         <div>
           <h1 class="mp-title">FORSAKEN <span>MULTIPLAYER</span></h1>
-          <div style="font-size:11px;color:#a1a1aa;">1 Killer vs up to 4 Survivors · Cross-Chromebook 4-Letter Room Codes</div>
+          <div style="font-size:11px;color:#a1a1aa;">1 Killer vs up to 4 Survivors · Cross-Chromebook Room Codes &amp; Open Lobbies</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="conn-line" id="conn-status">CONNECTING...</span>
-          <button type="button" class="btn-sec" id="btn-toggle-server" style="padding:5px 9px;font-size:11px;">SERVER URL</button>
+          <span class="conn-line" id="conn-status">INITIALIZING...</span>
         </div>
+      </div>
+
+      <div class="server-bar">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="section-label">SERVER MODE</span>
+          <div class="server-seg" role="group" aria-label="Server system selector">
+            <button type="button" class="seg-btn active" id="mode-btn-firebase">Firebase Cloud</button>
+            <button type="button" class="seg-btn" id="mode-btn-p2p">Browser P2P</button>
+            <button type="button" class="seg-btn" id="mode-btn-custom">Custom Server</button>
+          </div>
+        </div>
+        <span id="mode-hint" style="font-size:11px;color:#a1a1aa;">Works on GitHub Pages, Google Sites &amp; Chromebooks</span>
       </div>
 
       <div class="box-panel" id="server-url-box" style="display:none;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <label style="font-size:11px;font-weight:900;color:#d4d4d8;">MULTIPLAYER SERVER URL (HTTPS OR WSS)</label>
+          <label for="input-server-url" style="font-size:11px;font-weight:900;color:#d4d4d8;">CUSTOM SERVER URL (HTTPS OR WSS)</label>
           <div style="display:flex;gap:6px;flex:1;min-width:240px;">
-            <input type="text" class="mp-input" id="input-server-url" style="flex:1;font-size:11.5px;padding:6px 8px;" />
-            <button type="button" class="btn-primary" id="btn-apply-server" style="padding:6px 12px;font-size:11.5px;">RECONNECT</button>
-            <button type="button" class="btn-sec" id="btn-use-p2p" style="padding:6px 10px;font-size:11px;display:none;">USE P2P</button>
+            <input type="text" class="mp-input" id="input-server-url" placeholder="https://your-server.example.com" style="flex:1;font-size:11.5px;padding:6px 8px;" />
+            <button type="button" class="btn-primary" id="btn-apply-server" style="padding:6px 12px;font-size:11.5px;">CONNECT</button>
           </div>
         </div>
       </div>
@@ -697,29 +807,44 @@ export function buildForsakenMultiplayerSingleFileHtml(
       <div class="err-banner" id="err-banner"></div>
 
       <!-- Entry Screen -->
-      <div id="lobby-entry" style="display:flex;flex-direction:column;gap:11px;">
-        <div class="box-panel" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label for="input-nick" style="font-size:11.5px;font-weight:900;color:#e4e4e7;">YOUR NICKNAME</label>
-          <input type="text" id="input-nick" class="mp-input" maxlength="16" placeholder="Chromebook Player" style="flex:1;min-width:180px;" />
+      <div id="lobby-entry" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="box-panel" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:220px;">
+            <label for="input-nick" style="font-size:11.5px;font-weight:900;color:#e4e4e7;white-space:nowrap;">NICKNAME</label>
+            <input type="text" id="input-nick" class="mp-input" maxlength="16" placeholder="Chromebook Player" style="flex:1;min-width:140px;" />
+          </div>
+          <button type="button" class="vis-btn" id="btn-room-visibility">LOBBY: PUBLIC</button>
         </div>
+
         <div class="entry-grid">
-          <div class="box-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+          <div class="box-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:9px;">
             <div>
               <div class="section-label">CREATE NEW ROOM</div>
-              <p style="margin:5px 0 0;font-size:11.5px;color:#a1a1aa;line-height:1.4;">Host a private 4-letter room for up to 5 players, pick maps &amp; Killer rotation rules, or fill empty slots with bots.</p>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#a1a1aa;line-height:1.38;">Open a 4-letter room for up to 5 players, set Killer rotation &amp; map rules, or fill slots with AI bots.</p>
             </div>
             <button type="button" class="btn-primary" id="btn-create-room">CREATE ROOM</button>
           </div>
-          <div class="box-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+          <div class="box-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:9px;">
             <div>
-              <div class="section-label">JOIN WITH 4-LETTER CODE</div>
-              <p style="margin:5px 0 0;font-size:11.5px;color:#a1a1aa;line-height:1.4;">Type the room code from another Chromebook in Google Sites. Works with zero account login.</p>
+              <div class="section-label">JOIN BY 4-LETTER CODE</div>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#a1a1aa;line-height:1.38;">Enter a friend's 4-letter room code or pick any open lobby listed below. Zero login needed.</p>
             </div>
             <div style="display:flex;gap:8px;">
               <input type="text" id="input-room-code" class="mp-input" maxlength="4" placeholder="ABCD" style="width:105px;text-align:center;text-transform:uppercase;letter-spacing:0.18em;" />
               <button type="button" class="btn-primary" id="btn-join-room" style="flex:1;">JOIN ROOM</button>
             </div>
           </div>
+        </div>
+
+        <div class="box-panel" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="section-bar" style="margin-bottom:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="section-label">OPEN LOBBIES</span>
+              <span id="rooms-status" style="font-size:11px;color:#a1a1aa;">Checking open rooms...</span>
+            </div>
+            <button type="button" class="btn-sec" id="btn-refresh-rooms" style="padding:5px 10px;font-size:11px;">REFRESH</button>
+          </div>
+          <div class="room-list-scroll" id="public-rooms-list"></div>
         </div>
       </div>
 
@@ -816,12 +941,14 @@ export function buildForsakenMultiplayerSingleFileHtml(
   </div>
 </div>
 
+${standaloneBlock}
 <script>
 (function() {
   "use strict";
 
   var DEFAULT_FALLBACK_WS = ${JSON.stringify(defaultWs)};
   var PREFER_P2P = ${preferP2PFlag ? 'true' : 'false'};
+  var DEFAULT_SERVER_MODE = ${JSON.stringify(defaultMode)};
   var canvas = document.getElementById("glcanvas");
   var gl = canvas.getContext("webgl", { antialias: true, powerPreference: "high-performance" }) ||
            canvas.getContext("experimental-webgl");
@@ -886,12 +1013,12 @@ export function buildForsakenMultiplayerSingleFileHtml(
   function detectStaticHost() {
     try {
       var h = window.location && window.location.hostname ? window.location.hostname : "";
-      if (h === "github.io" || h.slice(-10) === ".github.io") return true;
+      if (h === "github.io" || h.slice(-10) === ".github.io" || isGoogleSitesHost(h)) return true;
     } catch (e) {}
     try {
       if (window.parent && window.parent !== window && window.parent.location) {
         var ph = window.parent.location.hostname || "";
-        if (ph === "github.io" || ph.slice(-10) === ".github.io") return true;
+        if (ph === "github.io" || ph.slice(-10) === ".github.io" || isGoogleSitesHost(ph)) return true;
       }
     } catch (e) {}
     return false;
@@ -905,8 +1032,23 @@ export function buildForsakenMultiplayerSingleFileHtml(
     return Boolean(safeGet("forsaken_mp_server_url"));
   }
 
-  function shouldUseP2PByDefault() {
-    return (PREFER_P2P || detectStaticHost()) && !hasCustomServerOverride();
+  function detectInitialServerMode() {
+    try {
+      var sp = new URLSearchParams(window.location.search);
+      var qpMode = (sp.get("serverMode") || "").toLowerCase();
+      if (qpMode === "firebase" || qpMode === "p2p" || qpMode === "custom") return qpMode;
+      if (sp.get("ws") || sp.get("server")) return "custom";
+    } catch (e) {}
+    if (DEFAULT_SERVER_MODE === "firebase" || DEFAULT_SERVER_MODE === "p2p" || DEFAULT_SERVER_MODE === "custom") {
+      return DEFAULT_SERVER_MODE;
+    }
+    var savedMode = safeGet("forsaken_mp_server_mode");
+    if (savedMode === "firebase" || savedMode === "p2p" || savedMode === "custom") {
+      if (savedMode === "custom" && detectStaticHost() && !hasCustomServerOverride()) return "firebase";
+      return savedMode;
+    }
+    if (!PREFER_P2P && !detectStaticHost() && detectHostedOrigin()) return "custom";
+    return "firebase";
   }
 
   function detectInitialWsUrl() {
@@ -1145,11 +1287,12 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
   ${drawJs}
 
-  // ---- Multiplayer Client State & Triple Transport (WS + HTTP Fallback + P2P Bridge) ----
+  // ---- Multiplayer Client State & 3-Mode Server System (Firebase Cloud | Browser P2P | Custom Server) ----
   var ws = null;
   var wsUrl = detectInitialWsUrl();
   var httpBase = wsToHttpBase(wsUrl);
-  var transportMode = "connecting"; // connecting | ws | http | p2p | offline
+  var serverMode = detectInitialServerMode(); // firebase | p2p | custom
+  var transportMode = "connecting"; // connecting | ws | http | firebase | p2p | offline
   var httpSessionId = "";
   var httpSessionPromise = null;
   var httpFlushInFlight = false;
@@ -1159,11 +1302,21 @@ export function buildForsakenMultiplayerSingleFileHtml(
   var wsFallbackTimer = null;
   var pollTimer = null;
   var connSeq = 0;
-  var hasP2PBridge = false;
+  var hasParentBridge = false;
+  var createPublicRoom = true;
+  var publicRoomsTimer = null;
 
-  function postToP2P(action, extra) {
+  function hasStandaloneBridge() {
+    return Boolean(window.__forsakenStandaloneBridge);
+  }
+
+  function isBridgeAvailable() {
+    return hasParentBridge || hasStandaloneBridge();
+  }
+
+  function postToParentBridge(action, extra) {
     if (!window.parent || window.parent === window) return;
-    var payload = { channel: "forsaken_p2p", action: action };
+    var payload = { channel: "forsaken_mp_bridge", action: action, mode: serverMode === "p2p" ? "p2p" : "firebase" };
     if (extra) {
       if (extra.code !== undefined) payload.code = extra.code;
       if (extra.msg !== undefined) payload.msg = extra.msg;
@@ -1171,37 +1324,55 @@ export function buildForsakenMultiplayerSingleFileHtml(
     window.parent.postMessage(payload, "*");
   }
 
-  var p2pPingTimer = null;
-  var p2pPingTries = 0;
+  function sendBridgeAction(action, extra) {
+    if (hasParentBridge) {
+      postToParentBridge(action, extra);
+      return true;
+    }
+    var st = window.__forsakenStandaloneBridge;
+    if (!st) return false;
+    var m = serverMode === "p2p" ? "p2p" : "firebase";
+    if (action === "list_rooms") { st.listRooms(); return true; }
+    if (action === "create_room" && extra && extra.msg) { st.createRoom(m, extra.msg); return true; }
+    if (action === "join_room" && extra && extra.msg) { st.joinRoom(m, extra.code || extra.msg.code, extra.msg); return true; }
+    if (action === "send" && extra && extra.msg) { st.send(extra.msg); return true; }
+    if (action === "leave") { st.leave(); return true; }
+    return false;
+  }
+
+  window.__forsakenOnStandaloneEvent = function(msg) {
+    if (!hasParentBridge) handleServerMessage(msg);
+  };
+
+  var bridgePingTimer = null;
+  var bridgePingTries = 0;
 
   window.addEventListener("message", function(ev) {
     var d = ev && ev.data;
-    if (!d || d.channel !== "forsaken_p2p_event" || !d.msg) return;
-    if (d.msg.type === "p2p_bridge_ready") {
-      hasP2PBridge = true;
-      if (p2pPingTimer) { clearInterval(p2pPingTimer); p2pPingTimer = null; }
-      var p2pBtn = document.getElementById("btn-use-p2p");
-      if (p2pBtn) p2pBtn.style.display = "inline-block";
-      if (transportMode === "offline" || (shouldUseP2PByDefault() && transportMode === "connecting")) {
-        activateP2PTransport();
+    if (!d || d.channel !== "forsaken_mp_event" || !d.msg) return;
+    if (d.msg.type === "mp_bridge_ready") {
+      hasParentBridge = true;
+      if (bridgePingTimer) { clearInterval(bridgePingTimer); bridgePingTimer = null; }
+      if (serverMode === "firebase" || serverMode === "p2p") {
+        activateBridgeMode(serverMode);
       }
       return;
     }
-    if (transportMode === "p2p") {
+    if (serverMode === "firebase" || serverMode === "p2p") {
       handleServerMessage(d.msg);
     }
   });
   if (window.parent && window.parent !== window) {
-    postToP2P("ping");
-    p2pPingTimer = setInterval(function() {
-      p2pPingTries++;
-      if (hasP2PBridge || p2pPingTries >= 16) {
-        clearInterval(p2pPingTimer);
-        p2pPingTimer = null;
+    postToParentBridge("ping");
+    bridgePingTimer = setInterval(function() {
+      bridgePingTries++;
+      if (hasParentBridge || bridgePingTries >= 12) {
+        clearInterval(bridgePingTimer);
+        bridgePingTimer = null;
         return;
       }
-      postToP2P("ping");
-    }, 120);
+      postToParentBridge("ping");
+    }, 100);
   }
 
   var pingMs = 0;
@@ -1234,22 +1405,104 @@ export function buildForsakenMultiplayerSingleFileHtml(
     if (jb) { jb.disabled = false; jb.textContent = "JOIN ROOM"; }
   }
 
+  function renderPublicRooms(rooms, errMsg) {
+    var listEl = document.getElementById("public-rooms-list");
+    var statEl = document.getElementById("rooms-status");
+    if (!listEl || !statEl) return;
+    if (errMsg) {
+      statEl.textContent = "Lobby list unavailable";
+      listEl.innerHTML = "<div style='font-size:11.5px;color:#fca5a5;padding:6px 2px;'>" + errMsg + "</div>";
+      return;
+    }
+    var arr = Array.isArray(rooms) ? rooms : [];
+    statEl.textContent = arr.length ? (arr.length + " open " + (arr.length === 1 ? "lobby" : "lobbies")) : "No open lobbies";
+    listEl.innerHTML = "";
+    if (!arr.length) {
+      listEl.innerHTML = "<div style='font-size:11.5px;color:#71717a;padding:6px 2px;'>No public lobbies open right now — click Create Room above or enter a 4-letter code.</div>";
+      return;
+    }
+    for (var i = 0; i < arr.length; i++) {
+      var r = arr[i];
+      var row = document.createElement("div");
+      row.className = "room-row";
+      var info = document.createElement("div");
+      info.className = "room-row-info";
+      var mapLabel = (MAP_DEFS[r.mapId] && MAP_DEFS[r.mapId].name) || (r.mapId === "random" ? "Random Map" : r.mapId);
+      var modeLabel = r.transportMode === "p2p" ? "P2P" : (r.transportMode === "custom" ? "Server" : "Cloud");
+      info.innerHTML =
+        "<span class='room-row-code'>" + (r.code || "----") + "</span>" +
+        "<span style='font-weight:800;color:#fafafa;'>" + (r.hostName || "Host") + "</span>" +
+        "<span class='room-row-meta'>" + mapLabel + " · " + (r.playerCount || 1) + "/" + (r.maxPlayers || 5) + " · " + (r.phase === "playing" ? "In Match" : "In Lobby") + " · " + modeLabel + "</span>";
+      var joinBtn = document.createElement("button");
+      joinBtn.type = "button";
+      joinBtn.className = "btn-sec";
+      joinBtn.style.padding = "5px 11px";
+      joinBtn.style.fontSize = "11px";
+      joinBtn.textContent = Number(r.playerCount || 1) >= 5 ? "FULL" : "JOIN";
+      joinBtn.disabled = Number(r.playerCount || 1) >= 5;
+      joinBtn.addEventListener("click", (function(rc) {
+        return function() {
+          document.getElementById("input-room-code").value = rc;
+          submitJoinRoom(rc);
+        };
+      })(r.code));
+      row.appendChild(info);
+      row.appendChild(joinBtn);
+      listEl.appendChild(row);
+    }
+  }
+
+  function refreshPublicRooms() {
+    var statEl = document.getElementById("rooms-status");
+    if (statEl) statEl.textContent = "Refreshing...";
+    if (serverMode === "custom") {
+      if (transportMode === "ws" || transportMode === "http") {
+        sendWs({ type: "list_rooms" });
+      } else {
+        renderPublicRooms([], "Connect to a Custom Server to browse its lobbies, or switch to Firebase Cloud.");
+      }
+      return;
+    }
+    if (!sendBridgeAction("list_rooms")) {
+      setTimeout(function() {
+        if (!sendBridgeAction("list_rooms")) {
+          renderPublicRooms([], "Initializing lobby directory...");
+        }
+      }, 300);
+    }
+  }
+
   function handleServerMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     var stEl = document.getElementById("conn-status");
     if (msg.type === "pong" && msg.t) {
       pingMs = Math.max(1, Date.now() - Number(msg.t));
       stEl.className = "conn-line ok";
-      stEl.textContent = "ONLINE · " + pingMs + "ms";
+      stEl.textContent = "CUSTOM SERVER · " + pingMs + "ms";
+    } else if (msg.type === "standalone_bridge_ready") {
+      if (!hasParentBridge && (serverMode === "firebase" || serverMode === "p2p")) {
+        updateModeStatusLine();
+        refreshPublicRooms();
+      }
+    } else if (msg.type === "bridge_status") {
+      stEl.className = "conn-line";
+      stEl.textContent = String(msg.message || "CONNECTING...").toUpperCase();
+    } else if (msg.type === "rooms_list") {
+      renderPublicRooms(msg.rooms || []);
+    } else if (msg.type === "rooms_list_error") {
+      renderPublicRooms([], msg.message || "Could not load lobbies.");
     } else if (msg.type === "error") {
       resetEntryButtons();
       setError(msg.message || "Server error");
+      updateModeStatusLine();
     } else if (msg.type === "joined") {
       resetEntryButtons();
       myPlayerId = msg.playerId;
       myToken = msg.token || myToken;
       safeSet("forsaken_mp_token", myToken);
       setError("");
+      stEl.className = "conn-line ok";
+      stEl.textContent = (serverMode === "p2p" ? "BROWSER P2P · ROOM " : (serverMode === "custom" ? "SERVER · ROOM " : "FIREBASE CLOUD · ROOM ")) + msg.code;
       document.getElementById("lobby-entry").style.display = "none";
       document.getElementById("lobby-room").style.display = "flex";
       document.getElementById("room-code-display").textContent = msg.code;
@@ -1300,9 +1553,71 @@ export function buildForsakenMultiplayerSingleFileHtml(
     if (httpFlushTimer) { clearTimeout(httpFlushTimer); httpFlushTimer = null; }
   }
 
+  function updateModeButtonsUI() {
+    var bf = document.getElementById("mode-btn-firebase");
+    var bp = document.getElementById("mode-btn-p2p");
+    var bc = document.getElementById("mode-btn-custom");
+    var hint = document.getElementById("mode-hint");
+    var urlBox = document.getElementById("server-url-box");
+    if (bf) bf.className = "seg-btn" + (serverMode === "firebase" ? " active" : "");
+    if (bp) bp.className = "seg-btn" + (serverMode === "p2p" ? " active" : "");
+    if (bc) bc.className = "seg-btn" + (serverMode === "custom" ? " active" : "");
+    if (urlBox) urlBox.style.display = serverMode === "custom" ? "block" : "none";
+    if (hint) {
+      if (serverMode === "firebase") hint.textContent = "HTTPS room directory & firewall-safe relay (Recommended)";
+      else if (serverMode === "p2p") hint.textContent = "Direct WebRTC peer connection with 4-letter codes";
+      else hint.textContent = "Connect to your own self-hosted WebSocket / Node server";
+    }
+  }
+
+  function updateModeStatusLine() {
+    var stEl = document.getElementById("conn-status");
+    if (!stEl) return;
+    if (serverMode === "firebase") {
+      stEl.className = "conn-line ok";
+      stEl.textContent = isBridgeAvailable() ? "READY · FIREBASE CLOUD" : "LOADING FIREBASE...";
+    } else if (serverMode === "p2p") {
+      stEl.className = "conn-line ok";
+      stEl.textContent = isBridgeAvailable() ? "READY · BROWSER P2P" : "LOADING P2P...";
+    }
+  }
+
+  function activateBridgeMode(targetMode) {
+    connSeq++;
+    clearTransportTimers();
+    if (ws) {
+      try { ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null; ws.close(); } catch (e) {}
+      ws = null;
+    }
+    httpSessionId = "";
+    httpSessionPromise = null;
+    pendingMsgs = [];
+    serverMode = targetMode === "p2p" ? "p2p" : "firebase";
+    transportMode = serverMode;
+    updateModeButtonsUI();
+    updateModeStatusLine();
+    setError("");
+    refreshPublicRooms();
+    return true;
+  }
+
+  function selectServerMode(mode) {
+    sendBridgeAction("leave");
+    safeSet("forsaken_mp_server_mode", mode);
+    resetEntryButtons();
+    setError("");
+    if (mode === "custom") {
+      serverMode = "custom";
+      updateModeButtonsUI();
+      connectWs(document.getElementById("input-server-url").value || wsUrl, false);
+    } else {
+      activateBridgeMode(mode);
+    }
+  }
+
   function scheduleHttpPoll() {
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    if (transportMode !== "http" || !httpSessionId) return;
+    if (transportMode !== "http" || !httpSessionId || serverMode !== "custom") return;
     var activeSeq = connSeq;
     var delay = (state === "PLAYING" || state === "ENDED") ? 70 : 300;
     pollTimer = setTimeout(function() {
@@ -1339,10 +1654,8 @@ export function buildForsakenMultiplayerSingleFileHtml(
           transportMode = "offline";
           var stEl = document.getElementById("conn-status");
           stEl.className = "conn-line err";
-          stEl.textContent = "OFFLINE · RETRYING";
-          setTimeout(function() {
-            if (activeSeq === connSeq) activateHttpTransport();
-          }, 2500);
+          stEl.textContent = "CUSTOM SERVER OFFLINE";
+          resetEntryButtons();
         } else {
           scheduleHttpPoll();
         }
@@ -1351,7 +1664,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
   }
 
   function flushHttpQueue(forceImmediate) {
-    if (transportMode !== "http" || !httpSessionId) return;
+    if (transportMode !== "http" || !httpSessionId || serverMode !== "custom") return;
     if (pendingMsgs.length === 0) return;
     if (httpFlushInFlight) return;
     if (!forceImmediate) {
@@ -1395,61 +1708,40 @@ export function buildForsakenMultiplayerSingleFileHtml(
         transportMode = "offline";
         var stEl = document.getElementById("conn-status");
         stEl.className = "conn-line err";
-        stEl.textContent = "OFFLINE";
-        setError("Lost connection to " + httpBase + ". Click SERVER URL or reload if needed.");
+        stEl.textContent = "CUSTOM SERVER OFFLINE";
+        setError("Lost connection to " + httpBase + ". Switch to Firebase Cloud or enter another server URL.");
       }
     });
   }
 
-  function sendP2PMsg(obj) {
+  function sendBridgeMsg(obj) {
     if (!obj) return;
     if (obj.type === "create_room") {
-      postToP2P("create_room", { msg: obj });
+      sendBridgeAction("create_room", { msg: obj });
     } else if (obj.type === "join_room") {
-      postToP2P("join_room", { code: obj.code, msg: obj });
+      sendBridgeAction("join_room", { code: obj.code, msg: obj });
+    } else if (obj.type === "list_rooms") {
+      sendBridgeAction("list_rooms");
     } else {
-      postToP2P("send", { msg: obj });
+      sendBridgeAction("send", { msg: obj });
     }
-  }
-
-  function activateP2PTransport() {
-    if (!hasP2PBridge) return false;
-    clearTransportTimers();
-    if (ws) {
-      try { ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null; ws.close(); } catch (e) {}
-      ws = null;
-    }
-    httpSessionId = "";
-    httpSessionPromise = null;
-    transportMode = "p2p";
-    var stEl = document.getElementById("conn-status");
-    stEl.className = "conn-line ok";
-    stEl.textContent = "ONLINE · P2P READY";
-    setError("");
-    if (pendingMsgs.length > 0) {
-      var queued = pendingMsgs.splice(0, pendingMsgs.length);
-      for (var i = 0; i < queued.length; i++) {
-        sendP2PMsg(queued[i]);
-      }
-    }
-    return true;
   }
 
   function activateHttpTransport() {
+    if (serverMode !== "custom") return Promise.resolve("");
     if (transportMode === "http" && httpSessionId) {
       flushHttpQueue(true);
       return Promise.resolve(httpSessionId);
     }
-    if (transportMode === "p2p") return Promise.resolve("");
     if (httpSessionPromise) return httpSessionPromise;
     var activeSeq = connSeq;
     var stEl = document.getElementById("conn-status");
     if (transportMode !== "http") {
       stEl.className = "conn-line";
-      stEl.textContent = hasP2PBridge ? "CONNECTING..." : "CONNECTING (HTTP)...";
+      stEl.textContent = "CONNECTING SERVER...";
     }
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    var abortTimer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 1500) : null;
+    var abortTimer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 1800) : null;
     httpSessionPromise = fetch(httpBase + "/api/mp/session", {
       method: "POST",
       mode: "cors",
@@ -1462,29 +1754,27 @@ export function buildForsakenMultiplayerSingleFileHtml(
       return res.json();
     }).then(function(data) {
       httpSessionPromise = null;
-      if (activeSeq !== connSeq) return "";
+      if (activeSeq !== connSeq || serverMode !== "custom") return "";
       if (!data || !data.sessionId) throw new Error("Missing sessionId");
       httpSessionId = data.sessionId;
       transportMode = "http";
       httpErrCount = 0;
       stEl.className = "conn-line ok";
-      stEl.textContent = "ONLINE (HTTP)";
+      stEl.textContent = "CUSTOM SERVER (HTTP)";
       setError("");
       scheduleHttpPoll();
+      sendWs({ type: "list_rooms" });
       if (pendingMsgs.length > 0) flushHttpQueue(true);
       return httpSessionId;
     }).catch(function() {
       if (abortTimer) clearTimeout(abortTimer);
       httpSessionPromise = null;
-      if (activeSeq !== connSeq) return "";
-      if (hasP2PBridge) {
-        activateP2PTransport();
-        return "";
-      }
+      if (activeSeq !== connSeq || serverMode !== "custom") return "";
       transportMode = "offline";
       stEl.className = "conn-line err";
-      stEl.textContent = "OFFLINE (SERVER UNREACHABLE)";
+      stEl.textContent = "CUSTOM SERVER UNREACHABLE";
       resetEntryButtons();
+      renderPublicRooms([], "No custom server found at " + httpBase + ". Click Firebase Cloud above to play without a server.");
       var hadCmd = false;
       for (var i = 0; i < pendingMsgs.length; i++) {
         var t = pendingMsgs[i] && pendingMsgs[i].type;
@@ -1492,7 +1782,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
       }
       if (hadCmd) {
         pendingMsgs = [];
-        setError("Cannot reach server at " + httpBase + ". Make sure the app is running/published or click SERVER URL to change it.");
+        setError("No Node server is running at " + httpBase + ". Click 'Firebase Cloud' above for instant multiplayer.");
       }
       return "";
     });
@@ -1501,13 +1791,8 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
   function sendWs(obj) {
     if (!obj) return;
-    if (transportMode === "p2p") {
-      sendP2PMsg(obj);
-      return;
-    }
-    if (hasP2PBridge && (shouldUseP2PByDefault() || transportMode === "offline")) {
-      activateP2PTransport();
-      sendP2PMsg(obj);
+    if (serverMode === "firebase" || serverMode === "p2p") {
+      sendBridgeMsg(obj);
       return;
     }
     if (transportMode === "ws" && ws && ws.readyState === 1) {
@@ -1548,7 +1833,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
     var stEl = document.getElementById("conn-status");
     stEl.className = "conn-line";
-    stEl.textContent = "CONNECTING...";
+    stEl.textContent = "CONNECTING SERVER...";
 
     if (!httpBase) {
       transportMode = "offline";
@@ -1559,7 +1844,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
 
     var opened = false;
     wsFallbackTimer = setTimeout(function() {
-      if (activeSeq !== connSeq || opened) return;
+      if (activeSeq !== connSeq || opened || serverMode !== "custom") return;
       if (ws) {
         try { ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null; ws.close(); } catch (e) {}
         ws = null;
@@ -1576,12 +1861,12 @@ export function buildForsakenMultiplayerSingleFileHtml(
     }
 
     ws.onopen = function() {
-      if (activeSeq !== connSeq) return;
+      if (activeSeq !== connSeq || serverMode !== "custom") return;
       opened = true;
       if (wsFallbackTimer) { clearTimeout(wsFallbackTimer); wsFallbackTimer = null; }
       transportMode = "ws";
       stEl.className = "conn-line ok";
-      stEl.textContent = "CONNECTED";
+      stEl.textContent = "CUSTOM SERVER CONNECTED";
       setError("");
       if (pendingMsgs.length > 0) {
         var queued = pendingMsgs.splice(0, pendingMsgs.length);
@@ -1589,6 +1874,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
           ws.send(JSON.stringify(queued[qi]));
         }
       }
+      ws.send(JSON.stringify({ type: "list_rooms" }));
       if (pingInterval) clearInterval(pingInterval);
       pingInterval = setInterval(function() {
         sendWs({ type: "ping", t: Date.now() });
@@ -1597,7 +1883,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
     };
 
     ws.onclose = function() {
-      if (activeSeq !== connSeq) return;
+      if (activeSeq !== connSeq || serverMode !== "custom") return;
       if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
       if (wsFallbackTimer) { clearTimeout(wsFallbackTimer); wsFallbackTimer = null; }
       if (!opened) {
@@ -1610,7 +1896,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
     };
 
     ws.onerror = function() {
-      if (activeSeq !== connSeq) return;
+      if (activeSeq !== connSeq || serverMode !== "custom") return;
       if (!opened) {
         if (wsFallbackTimer) { clearTimeout(wsFallbackTimer); wsFallbackTimer = null; }
         try { ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null; ws.close(); } catch (e) {}
@@ -2696,18 +2982,23 @@ export function buildForsakenMultiplayerSingleFileHtml(
   var savedNick = safeGet("forsaken_mp_nick") || "";
   document.getElementById("input-nick").value = savedNick;
 
-  document.getElementById("btn-toggle-server").addEventListener("click", function() {
-    var box = document.getElementById("server-url-box");
-    box.style.display = box.style.display === "none" ? "block" : "none";
-  });
+  document.getElementById("mode-btn-firebase").addEventListener("click", function() { selectServerMode("firebase"); });
+  document.getElementById("mode-btn-p2p").addEventListener("click", function() { selectServerMode("p2p"); });
+  document.getElementById("mode-btn-custom").addEventListener("click", function() { selectServerMode("custom"); });
+
   document.getElementById("btn-apply-server").addEventListener("click", function() {
-    postToP2P("leave");
+    selectServerMode("custom");
     connectWs(document.getElementById("input-server-url").value, true);
   });
-  document.getElementById("btn-use-p2p").addEventListener("click", function() {
-    connSeq++;
-    activateP2PTransport();
-    document.getElementById("server-url-box").style.display = "none";
+
+  document.getElementById("btn-room-visibility").addEventListener("click", function() {
+    createPublicRoom = !createPublicRoom;
+    this.textContent = createPublicRoom ? "LOBBY: PUBLIC" : "LOBBY: CODE ONLY";
+    this.className = createPublicRoom ? "vis-btn" : "vis-btn private";
+  });
+
+  document.getElementById("btn-refresh-rooms").addEventListener("click", function() {
+    refreshPublicRooms();
   });
 
   function armEntryTimeout() {
@@ -2715,8 +3006,8 @@ export function buildForsakenMultiplayerSingleFileHtml(
     entryTimeoutTimer = setTimeout(function() {
       entryTimeoutTimer = null;
       resetEntryButtons();
-      setError("No response from server/P2P bridge. Click SERVER URL -> USE P2P or retry.");
-    }, 10500);
+      setError("Request timed out. Try again or switch Server Mode above.");
+    }, 11500);
   }
 
   function submitCreateRoom() {
@@ -2728,15 +3019,22 @@ export function buildForsakenMultiplayerSingleFileHtml(
     cb.disabled = true;
     cb.textContent = "CREATING...";
     armEntryTimeout();
-    sendWs({ type: "create_room", nickname: nick, survivorRole: role, killerRole: pickedKiller });
+    sendWs({
+      type: "create_room",
+      nickname: nick,
+      survivorRole: role,
+      killerRole: pickedKiller,
+      isPublic: createPublicRoom
+    });
   }
 
-  function submitJoinRoom() {
+  function submitJoinRoom(overrideCode) {
     SFX.unlock();
     setError("");
     var nick = document.getElementById("input-nick").value.trim() || "Player";
     var codeEl = document.getElementById("input-room-code");
-    var code = codeEl.value.trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+    var raw = typeof overrideCode === "string" ? overrideCode : codeEl.value;
+    var code = String(raw || "").trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
     codeEl.value = code;
     safeSet("forsaken_mp_nick", nick);
     if (code.length < 4) { setError("Enter a 4-letter room code."); return; }
@@ -2748,7 +3046,7 @@ export function buildForsakenMultiplayerSingleFileHtml(
   }
 
   document.getElementById("btn-create-room").addEventListener("click", submitCreateRoom);
-  document.getElementById("btn-join-room").addEventListener("click", submitJoinRoom);
+  document.getElementById("btn-join-room").addEventListener("click", function() { submitJoinRoom(); });
   document.getElementById("input-nick").addEventListener("keydown", function(e) {
     if (e.key === "Enter") { e.preventDefault(); submitCreateRoom(); }
   });
@@ -2771,6 +3069,8 @@ export function buildForsakenMultiplayerSingleFileHtml(
     resetEntryButtons();
     document.getElementById("lobby-room").style.display = "none";
     document.getElementById("lobby-entry").style.display = "flex";
+    updateModeStatusLine();
+    refreshPublicRooms();
   });
   document.getElementById("btn-ready").addEventListener("click", function() {
     if (!roomState) return;
@@ -2859,25 +3159,19 @@ export function buildForsakenMultiplayerSingleFileHtml(
   tab2.addEventListener("pointercancel", releaseHold);
   document.getElementById("t-ability3").addEventListener("pointerdown", function(e) { e.preventDefault(); triggerAction("skill3"); });
 
-  if (shouldUseP2PByDefault()) {
-    if (hasP2PBridge) {
-      activateP2PTransport();
-    } else {
-      var stStart = document.getElementById("conn-status");
-      if (stStart) {
-        stStart.className = "conn-line";
-        stStart.textContent = "CONNECTING P2P...";
-      }
-      setTimeout(function() {
-        if (transportMode === "connecting") {
-          if (hasP2PBridge) activateP2PTransport();
-          else connectWs(wsUrl);
-        }
-      }, 650);
-    }
-  } else {
+  document.getElementById("input-server-url").value = httpBase || wsUrl;
+  updateModeButtonsUI();
+  if (serverMode === "custom") {
     connectWs(wsUrl);
+  } else {
+    activateBridgeMode(serverMode);
   }
+  publicRoomsTimer = setInterval(function() {
+    var entryEl = document.getElementById("lobby-entry");
+    if (entryEl && entryEl.style.display !== "none" && !roomState) {
+      refreshPublicRooms();
+    }
+  }, 12000);
   requestAnimationFrame(loop);
 })();
 </script>

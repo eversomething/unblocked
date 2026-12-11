@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 4 && code.matches('^[A-Z]{4}$');
+    }
+
+    function isValidDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomLobby(data, roomCode) {
+      return data.keys().hasAll([
+          'code', 'hostName', 'hostClientKey', 'phase', 'isPublic',
+          'playerCount', 'maxPlayers', 'mapId', 'transportMode',
+          'lastHeartbeatMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'hostName', 'hostClientKey', 'phase', 'isPublic',
+          'playerCount', 'maxPlayers', 'mapId', 'transportMode',
+          'lastHeartbeatMs', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code == roomCode && isValidRoomCode(data.code)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && data.hostClientKey is string && data.hostClientKey.size() >= 6 && data.hostClientKey.size() <= 48
+        && data.hostClientKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.phase is string && data.phase in ['lobby', 'playing', 'ended', 'closed']
+        && data.isPublic is bool
+        && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 5
+        && data.maxPlayers is int && data.maxPlayers == 5
+        && data.mapId is string && data.mapId.size() >= 1 && data.mapId.size() <= 24
+        && data.mapId.matches('^[a-z0-9_\\-]+$')
+        && data.transportMode is string && data.transportMode in ['firebase', 'p2p']
+        && data.lastHeartbeatMs is int && data.lastHeartbeatMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomSignal(data, roomCode) {
+      return data.keys().hasAll(['roomCode', 'fromId', 'toId', 'kind', 'payload', 'createdAt'])
+        && data.keys().hasOnly(['roomCode', 'fromId', 'toId', 'kind', 'payload', 'createdAt'])
+        && data.roomCode is string && data.roomCode == roomCode && isValidRoomCode(data.roomCode)
+        && data.fromId is string && isValidDocId(data.fromId)
+        && data.toId is string && isValidDocId(data.toId)
+        && data.kind is string && data.kind in ['hello', 'offer', 'answer', 'ice', 'relay_up', 'bye']
+        && data.payload is string && data.payload.size() <= 16000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoomRelay(data, roomCode) {
+      return data.keys().hasAll(['roomCode', 'fromId', 'toId', 'seq', 'payload', 'updatedAt'])
+        && data.keys().hasOnly(['roomCode', 'fromId', 'toId', 'seq', 'payload', 'updatedAt'])
+        && data.roomCode is string && data.roomCode == roomCode && isValidRoomCode(data.roomCode)
+        && data.fromId is string && isValidDocId(data.fromId)
+        && data.toId is string && isValidDocId(data.toId)
+        && data.seq is int && data.seq >= 0
+        && data.payload is string && data.payload.size() <= 24000
+        && data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if resource.data.isPublic == true && resource.data.maxPlayers == 5;
+
+      allow create: if isValidRoomCode(roomCode)
+        && isValidRoomLobby(incoming(), roomCode)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidRoomCode(roomCode)
+        && isValidRoomLobby(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().hostClientKey == existing().hostClientKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hostName', 'phase', 'isPublic', 'playerCount', 'mapId',
+          'transportMode', 'updatedAt', 'lastHeartbeatMs'
+        ]);
+
+      allow delete: if isValidRoomCode(roomCode);
+
+      match /signals/{signalId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidDocId(signalId)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+        allow list: if isValidRoomCode(roomCode)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+
+        allow create: if isValidRoomCode(roomCode)
+          && isValidDocId(signalId)
+          && isValidRoomSignal(incoming(), roomCode)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+
+        allow delete: if isValidRoomCode(roomCode) && isValidDocId(signalId);
+      }
+
+      match /relay/{slotId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidDocId(slotId)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+        allow list: if isValidRoomCode(roomCode)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+
+        allow create: if isValidRoomCode(roomCode)
+          && isValidDocId(slotId)
+          && isValidRoomRelay(incoming(), roomCode)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+
+        allow update: if isValidRoomCode(roomCode)
+          && isValidDocId(slotId)
+          && isValidRoomRelay(incoming(), roomCode)
+          && incoming().roomCode == existing().roomCode
+          && incoming().fromId == existing().fromId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['toId', 'seq', 'payload', 'updatedAt'])
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
+
+        allow delete: if isValidRoomCode(roomCode) && isValidDocId(slotId);
+      }
+    }
+  }
+}

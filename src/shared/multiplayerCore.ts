@@ -269,6 +269,7 @@ interface MatchRuntime {
 interface RoomState {
   code: string;
   hostId: string;
+  isPublic: boolean;
   phase: RoomPhase;
   settings: {
     mapId: string;
@@ -2235,6 +2236,28 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       return;
     }
 
+    if (type === 'list_rooms') {
+      const publicRooms = [];
+      for (const rm of rooms.values()) {
+        if (!rm.isPublic) continue;
+        const connectedCount = rm.players.filter((p) => p.connected).length;
+        if (connectedCount <= 0) continue;
+        const host = rm.players.find((p) => p.id === rm.hostId) || rm.players[0];
+        publicRooms.push({
+          code: rm.code,
+          hostName: host ? host.nickname : 'Host',
+          phase: rm.phase,
+          playerCount: rm.players.length,
+          maxPlayers: MAX_ROOM_PLAYERS,
+          mapId: rm.settings.mapId,
+          transportMode: 'custom',
+          lastHeartbeatMs: Date.now(),
+        });
+      }
+      sendRawObj(clientId, { type: 'rooms_list', rooms: publicRooms });
+      return;
+    }
+
     if (type === 'create_room') {
       const nickname = sanitizeNick(msg.nickname);
       const requestedCode =
@@ -2259,6 +2282,7 @@ export function createMultiplayerCore(options: MultiplayerCoreOptions) {
       const room: RoomState = {
         code,
         hostId: playerId,
+        isPublic: msg.isPublic !== false,
         phase: 'lobby',
         settings: {
           mapId: 'random',

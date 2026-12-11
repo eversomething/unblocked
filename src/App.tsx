@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Link2, RotateCcw } from 'lucide-react';
 import { buildForsaken3dSingleFileHtml } from './game/forsaken3dSingleFileHtml';
 import { buildForsakenMultiplayerSingleFileHtml } from './game/forsakenMultiplayerSingleFileHtml';
-import { attachP2PBridge } from './game/p2pBridge';
+import { attachMultiplayerBridge } from './game/mpBridge';
 import { buildSkywardObbySingleFileHtml } from './game/skywardObbySingleFileHtml';
 
 type ActiveGame = 'forsaken' | 'multiplayer' | 'obby';
@@ -65,7 +65,7 @@ const GAME_META: Record<
   multiplayer: {
     title: 'Forsaken Multiplayer',
     subtitle:
-      'Cross-Chromebook 4-letter room code multiplayer (1 Killer vs up to 4 Survivors + optional AI bots). Zero login needed inside Google Sites.',
+      'Cross-Chromebook multiplayer with Open Lobbies & 4-letter codes (Firebase Cloud, Browser P2P, or Custom Server). Zero login needed inside Google Sites & GitHub Pages.',
     filename: 'forsaken-multiplayer-google-sites.html',
     embedSize: '820px × 560px',
     controls: [
@@ -156,19 +156,26 @@ export default function App() {
   const mpIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
-    return attachP2PBridge(() => mpIframeRef.current?.contentWindow);
+    return attachMultiplayerBridge(() => mpIframeRef.current?.contentWindow);
   }, []);
 
   const forsakenHtml = useMemo(() => buildForsaken3dSingleFileHtml(), []);
   const multiplayerHtml = useMemo(
-    () => buildForsakenMultiplayerSingleFileHtml({ defaultServerUrl: toWsUrl(serverOrigin) }),
-    [serverOrigin]
+    () =>
+      buildForsakenMultiplayerSingleFileHtml({
+        defaultServerUrl: isStaticHost ? '' : toWsUrl(serverOrigin),
+        defaultServerMode: 'firebase',
+        includeStandaloneHost: true,
+      }),
+    [serverOrigin, isStaticHost]
   );
   const previewMultiplayerHtml = useMemo(
     () =>
       buildForsakenMultiplayerSingleFileHtml({
-        defaultServerUrl: toWsUrl(previewOrigin),
+        defaultServerUrl: isStaticHost ? '' : toWsUrl(previewOrigin),
         preferP2P: isStaticHost,
+        defaultServerMode: isStaticHost ? 'firebase' : undefined,
+        includeStandaloneHost: false,
       }),
     [previewOrigin, isStaticHost]
   );
@@ -202,9 +209,9 @@ export default function App() {
   const lineCount = useMemo(() => singleFileHtml.split('\n').length, [singleFileHtml]);
   const sizeKb = useMemo(() => (new Blob([singleFileHtml]).size / 1024).toFixed(1), [singleFileHtml]);
 
-  const notifyP2PReady = () => {
+  const notifyBridgeReady = () => {
     mpIframeRef.current?.contentWindow?.postMessage(
-      { channel: 'forsaken_p2p_event', msg: { type: 'p2p_bridge_ready' } },
+      { channel: 'forsaken_mp_event', msg: { type: 'mp_bridge_ready', modes: ['firebase', 'p2p'] } },
       '*'
     );
   };
@@ -214,7 +221,7 @@ export default function App() {
       <div className="w-screen h-screen bg-[#050507] overflow-hidden">
         <iframe
           ref={mpIframeRef}
-          onLoad={notifyP2PReady}
+          onLoad={notifyBridgeReady}
           title="Forsaken Multiplayer 3D"
           srcDoc={previewMultiplayerHtml}
           className="w-full h-full border-0 bg-[#050507]"
@@ -375,7 +382,7 @@ export default function App() {
             <div className="flex-1 min-h-0 flex items-center justify-center bg-[#070B14] rounded-xl border border-slate-800/90 overflow-hidden shadow-2xl">
               <iframe
                 ref={activeGame === 'multiplayer' ? mpIframeRef : undefined}
-                onLoad={activeGame === 'multiplayer' ? notifyP2PReady : undefined}
+                onLoad={activeGame === 'multiplayer' ? notifyBridgeReady : undefined}
                 key={`${activeGame}-${resetKey}`}
                 title={`${meta.title} Single-File HTML5 Game`}
                 srcDoc={previewFrameHtml}
@@ -402,7 +409,7 @@ export default function App() {
                       htmlFor="mp-server-origin"
                       className="block text-xs font-semibold text-slate-300"
                     >
-                      Published Server URL (for Google Sites)
+                      Optional Custom Node Server URL
                     </label>
                     <input
                       id="mp-server-origin"
@@ -454,7 +461,7 @@ export default function App() {
               </div>
 
               <div className="border-t border-slate-800/80 pt-4 mt-4 text-xs text-slate-500 flex items-center gap-2 tabular-nums">
-                <span>{activeGame === 'multiplayer' ? 'WebSocket 20Hz' : 'Zero CDN'}</span>
+                <span>{activeGame === 'multiplayer' ? 'Firebase / P2P / WS' : 'Zero CDN'}</span>
                 <span aria-hidden="true">·</span>
                 <span>{sizeKb} KB</span>
                 <span aria-hidden="true">·</span>
@@ -523,22 +530,22 @@ export default function App() {
                   Embedding {meta.title} on Google Sites
                 </h1>
                 <p className="mt-2 text-base text-slate-400 leading-relaxed">
-                  For cross-Chromebook multiplayer on Google Sites, first publish this app so its room server is live online, then embed using either Embed HTML or Embed by URL.
+                  Forsaken Multiplayer runs with zero private Node server needed using built-in Firebase Cloud and Browser P2P, or an optional Custom Server. Embed via HTML code or URL below.
                 </p>
               </div>
 
               <div className="space-y-6 border-t border-slate-800 pt-6">
                 <div className="space-y-1.5">
-                  <h2 className="text-base font-semibold text-white">01. Method A · Embed HTML Code (Recommended for Google Sites)</h2>
+                  <h2 className="text-base font-semibold text-white">01. Method A · Embed HTML Code (Standalone in Google Sites)</h2>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Select <strong className="text-slate-200">Forsaken Multiplayer</strong>, verify the Published Server URL below, click <strong className="text-slate-200">Copy Embed HTML</strong>, then in Google Sites open <strong className="text-slate-200">Insert → Embed → Embed code</strong> and paste.
+                    Select <strong className="text-slate-200">Forsaken Multiplayer</strong>, click <strong className="text-slate-200">Copy Embed HTML</strong>, then in Google Sites open <strong className="text-slate-200">Insert → Embed → Embed code</strong> and paste. It connects directly using Firebase Cloud or Browser P2P.
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <h2 className="text-base font-semibold text-white">02. Method B · Embed by URL</h2>
+                  <h2 className="text-base font-semibold text-white">02. Method B · Embed by URL (GitHub Pages Direct Embed)</h2>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    In Google Sites open <strong className="text-slate-200">Insert → Embed → By URL</strong> and paste this direct multiplayer URL (auto-connects with zero header clutter):
+                    In Google Sites open <strong className="text-slate-200">Insert → Embed → By URL</strong> and paste this direct multiplayer URL (loads full-screen with Open Lobbies &amp; Server Mode selector):
                   </p>
                   <div className="mt-2 flex items-center gap-2">
                     <input
@@ -560,7 +567,7 @@ export default function App() {
                 <div className="space-y-1.5">
                   <h2 className="text-base font-semibold text-white">03. Playing Together Across Chromebooks</h2>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Drag the embed box to around <span className="font-mono text-slate-200">{meta.embedSize}</span>. Player 1 clicks <strong className="text-slate-200">Create Room</strong> and shares the 4-letter code; up to 4 classmates enter their nickname + room code on their Chromebooks with no login required.
+                    Drag the embed box to around <span className="font-mono text-slate-200">{meta.embedSize}</span>. Player 1 clicks <strong className="text-slate-200">Create Room</strong> (Public or Code Only); up to 4 classmates pick it from <strong className="text-slate-200">Open Lobbies</strong> or enter the 4-letter code with zero login required.
                   </p>
                 </div>
               </div>

@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "RoomLobby": {
+      "title": "RoomLobby",
+      "description": "Public or code-only multiplayer lobby document keyed by 4-letter room code.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z]{4}$",
+          "description": "4-letter uppercase room code matching document ID."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Host player display nickname."
+        },
+        "hostClientKey": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Ephemeral session key identifying the room host."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["lobby", "playing", "ended", "closed"],
+          "description": "Current room phase."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the room appears in the public lobby browser."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Connected human player count (1 to 5)."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum lobby capacity (5)."
+        },
+        "mapId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Selected map identifier or random."
+        },
+        "transportMode": {
+          "type": "string",
+          "enum": ["firebase", "p2p"],
+          "description": "Server transport mode hosting this lobby."
+        },
+        "lastHeartbeatMs": {
+          "type": "integer",
+          "description": "Host heartbeat epoch milliseconds for stale room filtering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "code",
+        "hostName",
+        "hostClientKey",
+        "phase",
+        "isPublic",
+        "playerCount",
+        "maxPlayers",
+        "mapId",
+        "transportMode",
+        "lastHeartbeatMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomSignal": {
+      "title": "RoomSignal",
+      "description": "Ephemeral WebRTC SDP offer/answer and ICE signaling message inside a room.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z]{4}$"
+        },
+        "fromId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["hello", "offer", "answer", "ice", "relay_up", "bye"]
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomCode", "fromId", "toId", "kind", "payload", "createdAt"]
+    },
+    "RoomRelayPacket": {
+      "title": "RoomRelayPacket",
+      "description": "Fallback Firestore relay slot document per participant when WebRTC UDP is blocked.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z]{4}$"
+        },
+        "fromId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 24000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomCode", "fromId", "toId", "seq", "payload", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/RoomLobby" },
+      "description": "Active multiplayer rooms keyed by 4-letter code for direct join and public lobby listing."
+    },
+    "/rooms/{roomCode}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/RoomSignal" },
+      "description": "Ephemeral WebRTC signaling messages exchanged through Firestore HTTPS."
+    },
+    "/rooms/{roomCode}/relay/{slotId}": {
+      "schema": { "$ref": "#/entities/RoomRelayPacket" },
+      "description": "Fixed-slot Firestore relay fallback messages when WebRTC is blocked by network firewalls."
+    }
+  }
+}
