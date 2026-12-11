@@ -1,6 +1,6 @@
 {
-  "name": "Pac-Man Single-File HTML",
-  "description": "Authentic single-file HTML5 Pac-Man arcade game ready to play and embed directly into Google Sites.",
+  "name": "forsaken",
+  "description": "Unblocked games ready to play in google sites.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
