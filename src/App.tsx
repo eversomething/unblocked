@@ -175,7 +175,9 @@ export default function App() {
     try {
       const host = window.location?.hostname || '';
       if (host.endsWith('.github.io') || host === 'github.io') {
-        const cleanPath = window.location.pathname.replace(/\/+$/, '');
+        const cleanPath = window.location.pathname
+          .replace(/\/index\.html$/i, '')
+          .replace(/\/+$/, '');
         return `${window.location.origin}${cleanPath}/?mode=multiplayer`;
       }
     } catch {
